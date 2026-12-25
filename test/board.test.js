@@ -147,3 +147,78 @@ test('全体の形: 中身どうしの待ちも、包みの上下に出る。待
   s.links.push({ from: 'b2', to: 'a2', sure: true });
   assert.deepEqual(B.shape(s).map(r => names(r.items).join()), ['A,B']);
 });
+
+/* ---------- 終わるもの・終わらないもの・通らなかった道 ---------- */
+const NOW = Date.parse('2026-12-26T03:00:00Z'), D = (id, o = {}) => ({ id, title: id, ...o }), map = (nodes, links = []) => clean({ v: 2, nodes, links: links.map(([from, to, when]) => ({ from, to, when })) });
+const st = (s, id) => status(s, find(s, id), NOW);
+
+test('終わらないものだけの包みは「中身は終わった」にならず、残りの判定も邪魔しない', () => {
+  for (const kind of ['wish', 'habit']) {
+    assert.equal(st(map([D('p'), D('a', { in: 'p', kind })]), 'p'), 'open');
+    assert.equal(st(map([D('p'), D('a', { in: 'p', kind }), D('b', { in: 'p', done: true })]), 'p'), 'check');
+    assert.equal(st(map([D('p'), D('a', { in: 'p', kind }), D('b', { in: 'p' })]), 'p'), 'open');
+  }
+});
+
+test('習慣は今日やっても終わらず、明日また戻り、誰も待たせない', () => {
+  let s = map([D('h', { kind: 'habit' }), D('t'), D('p', { done: true })], [['h', 't']]);
+  assert.equal(st(s, 't'), 'ready');
+  s = applyOps(s, { ops: [{ op: 'update', id: 'h', done: true }, { op: 'move', id: 'h', in: 'p' }] }, NOW).state;
+  assert.deepEqual([find(s, 'h').done, find(s, 'h').did, B.today(NOW + 864e5) === find(s, 'h').did, find(s, 'p').done], [false, '2026-12-26', false, true]);
+  assert.ok(!choices(s, 'high').some(c => c.node.id === 'h'));
+  s = applyOps(map([D('x', { done: true, result: 'r' })]), { ops: [{ op: 'update', id: 'x', kind: 'habit' }] }).state; assert.equal(find(s, 'x').done, false);
+});
+
+test('分かれ目: 決まるまで両方待ち、決まれば片方だけ進み、合流は残った方だけを待つ', () => {
+  const s = map([D('p'), D('j', { in: 'p' }), D('a', { in: 'p' }), D('a2', { in: 'p' }), D('b', { in: 'p' }), D('m', { in: 'p' }), D('ak', { in: 'a' })], [['j', 'a', '続ける'], ['j', 'b', '抜ける'], ['a', 'a2'], ['a2', 'm'], ['b', 'm']]);
+  assert.deepEqual(['a', 'b', 'm'].map(i => st(s, i)), ['rest', 'rest', 'rest']);
+  assert.equal(applyOps(s, { ops: [{ op: 'update', id: 'j', done: true }] }).wrong.length, 1);
+  assert.equal(applyOps(s, { ops: [{ op: 'update', id: 'j', result: 'やめる' }] }).wrong.length, 1);
+  find(s, 'j').done = true; assert.deepEqual([st(s, 'a'), st(s, 'b')], ['rest', 'rest']); // 結果が分からない間は、どちらも進めない
+  const t = applyOps(s, { ops: [{ op: 'update', id: 'j', result: '抜ける' }] }).state;
+  assert.deepEqual(['a', 'a2', 'ak', 'b', 'm'].map(i => st(t, i)), ['off', 'off', 'off', 'ready', 'rest']);
+  find(t, 'b').done = true; assert.equal(st(t, 'm'), 'ready');
+  find(t, 'm').done = true; assert.equal(st(t, 'p'), 'check'); // 通らなかった道が残っていても、全部終わったと分かる
+  find(t, 'j').result = '続ける'; assert.deepEqual([st(t, 'a2'), st(t, 'b')], ['rest', 'done']); // 決め直せば戻る
+  assert.deepEqual(clean(structuredClone(t)), t);
+});
+
+test('急ぎは、この先に控えた締切からも伝わる。大事と言われたものは包みごと上に来る', () => {
+  const s = map([D('big', { top: true }), D('x', { in: 'big' }), D('y', { in: 'big', by: '2027-01-15' }), D('home', { by: '2027-01-04' }), D('soon', { by: '2026-12-27' }), D('none'), D('w1'), D('w2', { by: '2027-01-10' })], [['x', 'y'], ['w1', 'w2']]);
+  assert.deepEqual([B.due(s, find(s, 'x'), NOW).left, B.due(s, find(s, 'w1'), NOW).node.id, B.due(s, find(s, 'none'), NOW)], [20, 'w2', null]);
+  assert.deepEqual(s.nodes.filter(n => st(s, n.id) === 'ready').sort((a, b) => B.sooner(s, a, b, NOW)).map(n => n.id), ['soon', 'x', 'home', 'w1', 'none']);
+  find(s, 'w2').done = true; assert.equal(B.due(s, find(s, 'w1'), NOW), null);
+});
+
+test('当日より前は休み、候補のうちは決めることが今できる。重なりは包みを数えない', () => {
+  const s = map([D('ev', { on: ['2026-12-28'] }), D('cand', { on: ['2026-12-28', '2026-12-29'] }), D('p', { by: '2027-01-15' }), D('c', { in: 'p', by: '2027-01-15' })]);
+  assert.deepEqual([st(s, 'ev'), st(s, 'cand')], ['rest', 'ready']);
+  assert.equal(status(s, find(s, 'ev'), Date.parse('2026-12-27T15:30:00Z')), 'ready'); // 日本では28日
+  assert.deepEqual(B.clashes(s, NOW).map(c => [c.date, c.items.length]), [['2026-12-28', 2]]);
+  for (const by of ['2027-02-30', '12/28', 5, {}]) assert.equal(applyOps(s, { ops: [{ op: 'update', id: 'p', by }] }).wrong.length, 1);
+  assert.equal(find(applyOps(s, { ops: [{ op: 'update', id: 'p', by: null }] }).state, 'p').by, '');
+});
+
+test('見る場所や並びは中身ではない。話しかけのものは、言い忘れても消えない', () => {
+  const s = example(), a = B.content(s); s.focus = null; s.at = null; find(s, 'ethics').x += 300;
+  assert.deepEqual(B.differs(a, B.content(s)), []);
+  find(s, 'ethics').title = '審査'; assert.deepEqual(B.differs(a, B.content(s)), ['審査']);
+  const r = applyOps(example(), { later: ['slides'], ops: [] }).state; assert.deepEqual(r.later, ['collect', 'slides']);
+  assert.deepEqual(applyOps(r, { later_done: ['collect'], ops: [] }).state.later, ['slides']);
+});
+
+test('でたらめな地図でも、どの一覧も同じ判定を使い、止まらない', () => {
+  let z = 7; const R = n => (z = (z * 48271) % 2147483647) % n;
+  for (let k = 0; k < 150; k++) {
+    const N = 4 + R(22), kinds = ['task', 'task', 'wait', 'wish', 'habit'];
+    const s = map(Array.from({ length: N }, (_, i) => D('n' + i, { in: i && R(3) ? 'n' + R(i) : null, kind: kinds[R(5)], done: !R(4), result: ['', 'A', 'B'][R(3)], by: R(4) ? '' : `2027-01-${10 + R(20)}`, on: R(5) ? [] : ['2026-12-28', '2026-12-29'].slice(R(2)) })), Array.from({ length: N }, () => ['n' + R(N), 'n' + R(N), ['', 'A', 'B'][R(3)]]));
+    const all = s.nodes.map(n => status(s, n, NOW)), text = outline(s, NOW).split('\n');
+    assert.equal(text.length, N);
+    for (const [i, n] of s.nodes.entries()) {
+      const line = text.find(l => l.includes(`] ${n.title}（`) || l.endsWith(`] ${n.title}`));
+      assert.equal(line.includes('今できる'), all[i] === 'ready'); assert.equal(line.includes('通らなかった道'), all[i] === 'off');
+      if (all[i] === 'off') assert.ok(!B.due(s, n, NOW));
+    }
+    B.clashes(s, NOW); foreground(s); choices(s, 'mid'); assert.deepEqual(clean(structuredClone(s)), s);
+  }
+});

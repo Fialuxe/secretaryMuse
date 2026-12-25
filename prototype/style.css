@@ -35,7 +35,7 @@ summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;f
 .item.rest b{font-weight:400}
 .item.ready{background:var(--can);color:var(--oncan)}
 .item.wait{background:var(--bg);color:var(--ink);border:2px dashed var(--line)}
-.item.done{background:none}.item.done b{text-decoration:line-through;font-weight:400}
+.item:is(.done,.off){background:none}.item:is(.done,.off) b{text-decoration:line-through;font-weight:400}
 .item.new{outline:3px solid var(--new);outline-offset:3px}
 .item.target{outline:4px solid var(--act);outline-offset:3px}
 .item.gone{opacity:.5}.item.gone b{text-decoration:line-through}
@@ -60,14 +60,14 @@ summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;f
 .leaf.ready{background:var(--can);color:var(--oncan)}
 .leaf.wait{border:2px dashed var(--line)}
 .leaf.fold{box-shadow:4px 4px 0 -1px var(--bg),4px 4px 0 0 var(--line)}
-.leaf.done,.leaf.gone{background:var(--bg);color:var(--soft);border-color:transparent}.leaf.done b,.leaf.gone b{text-decoration:line-through}
-.leaf.wish{border:1.5px dotted var(--line)}
+.leaf:is(.done,.off,.gone){background:var(--bg);color:var(--soft);border-color:transparent}.leaf:is(.done,.off,.gone) b{text-decoration:line-through}
+.leaf:is(.wish,.habit){border:1.5px dotted var(--line)}
 #fig .here{outline:3px solid var(--ink);outline-offset:2px}
 #fig .new{outline:3px solid var(--new);outline-offset:2px}
 .loose{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:24px auto 0;font-size:14px;color:var(--soft)}.loose .leaf:not(.ready,.gone){color:var(--ink)}
 #sheet{flex:none;padding:8px 12px;border-top:1px solid var(--edge);max-height:45%;overflow:auto}#sheet details{margin-top:4px}#sheet summary{width:auto;height:40px;font-size:14px;place-items:center start;padding:0}
 #sheet .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
-#sheet input{flex:1;min-width:150px}
+#sheet input{flex:1;min-width:150px}#sheet label{display:flex;gap:6px;align-items:center;font-size:14px}#sheet input[type=date]{flex:none}
 #sheet ul{margin:8px 0 0;padding:0;list-style:none}
 #sheet li{display:flex;gap:8px;align-items:center;font-size:15px}#sheet li span{flex:1}
 #sheet li button{border:0;color:var(--act);padding:0 8px}

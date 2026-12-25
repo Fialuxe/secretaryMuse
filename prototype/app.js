@@ -4,7 +4,7 @@ import { remote } from './remote.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const KIND = { task: '自分がやること', wait: '相手を待つこと', wish: 'いつかやりたいこと' };
+const KIND = { task: '自分がやること', wait: '相手を待つこと', wish: 'いつかやりたいこと', habit: '続けること' };
 const LS = 'atama-board-v1';
 
 let S = B.example(), preview = null, fresh = new Set(), picked = null, joining = false;
@@ -33,10 +33,10 @@ async function flush() {
 const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
 // ほか（ミューズや別の端末）で変わった地図を受け取る。見ている景色は動かさず、変わった所だけ示す
 function receive(next) {
-  const old = S, was = new Map(old.nodes.map(n => [n.id, JSON.stringify([n.title, n.in, n.kind, n.who, n.done])]));
-  const kept = level().filter(n => !B.isDone(S, n));
+  const old = S, was = new Map(old.nodes.map(n => [n.id, B.facts(n)]));
+  const kept = level().filter(n => !B.isClosed(S, n));
   S = B.clean(next); undo = []; picked = null; dirty = false;
-  fresh = new Set(S.nodes.filter(n => was.get(n.id) !== JSON.stringify([n.title, n.in, n.kind, n.who, n.done])).map(n => n.id));
+  fresh = new Set(S.nodes.filter(n => was.get(n.id) !== B.facts(n)).map(n => n.id));
   const inner = [...fresh].map(id => B.around(S, id).find(n => n.in === old.at)).filter(Boolean);
   if (old.example) return;
   if (kept.length > 1 && (old.at === null || B.find(S, old.at))) {
@@ -97,7 +97,7 @@ function join(from, to) {
 function putIn(id, into) {
   const trial = structuredClone(S);
   if (!B.moveInto(trial, id, into)) return tangle();
-  if (into && !B.isDone(trial, B.find(trial, id))) for (const p of B.around(trial, id)) p.done = false;
+  if (into) B.reopen(trial, id);
   B.settle(trial);
   if (S.focus === id) trial.at = S.at;
   if (S.focus === id) trial.focus = null;
@@ -136,14 +136,14 @@ function sweep(ids) {
   const then = fn => () => { change(fn); sweep(rest); };
   ask(`「${n.title}」は、まだ生きていますか？`, [
     act_('生きている', then(s => { B.find(s, n.id).touched = Date.now(); })),
-    act_('終わった', then(s => { Object.assign(B.find(s, n.id), { done: true, touched: Date.now() }); })),
+    act_('終わった', B.options(S, n).length ? () => finish(n.id) : then(s => { Object.assign(B.find(s, n.id), { done: true, touched: Date.now() }); })),
     act_('手放す', then(s => B.removeNode(s, n.id, true))), act_('ここまでにする', () => tell('残りはそのまま預かっています。'))]);
 }
 function nudge(id) {
   const n = B.find(S, id); if (!n) return;
   const d = B.idleDays(n); reveal(id);
   ask(`「${n.title}」は${d}日動いていません。何が引っかかっていそうですか？`, [
-    act_('返事が来た', () => { finish(id); if (line) line.reply += '思っていた返事と違ったら、そのまま話してください。'; renderSay(); }),
+    act_('返事が来た', () => { finish(id); if (line && !B.options(S, n).length) line.reply += '思っていた返事と違ったら、そのまま話してください。'; renderSay(); }),
     ...(sample ? [act_('確認の文面を作る', () => draft(id))] : []),
     act_('まだ待つ', () => { change(s => { B.find(s, id).touched = Date.now(); }); tell('わかりました。預かっておきます。'); })]);
 }
@@ -163,16 +163,21 @@ function take() {
   const pick = e => () => {
     const list = B.choices(S, e), none = act_('今日は取らない', () => tell('それで大丈夫です。待ちとつながりは、ここで預かっています。'));
     if (!list.length) return ask(B.stalled(S, 0).length ? '今は相手の番です。あなたが動かせるものはありません。' : '今できるものはありません。', []);
+    const near = d => d && `${d.node === list.find(x => x.due === d).node ? '' : `「${d.node.title}」が`}${d.left < 0 ? `${-d.left}日過ぎている` : d.left ? `あと${d.left}日` : '今日'}`;
     ask(e === 'low' ? '取るとしたら、これひとつで十分です。' : '取れるのはこのあたりです。どれにしますか？', [
-      ...list.map(({ node, next, within }) => act_(node.title, () => { goTo(node.id); tell(`「${node.title}」を手に取りました。`, false, '', [act_('終わった', () => finish(node.id))]); },
-        [within && `「${within.title}」の中`, next && `終わると「${next.title}」に近づく`].filter(Boolean).join('。'))), none]);
+      ...list.map(({ node, next, within, due }) => act_(node.title, () => { goTo(node.id); tell(`「${node.title}」を手に取りました。`, false, '', [act_('終わった', () => finish(node.id))]); },
+        [near(due), within && `「${within.title}」の中`, next && `終わると「${next.title}」に近づく`].filter(Boolean).join('。'))), none]);
   };
   ask('今の調子は？', [act_('元気', pick('high')), act_('ふつう', pick('mid')), act_('疲れている', pick('low'))]);
 }
-function finish(id) {
+function finish(id, result = '') {
+  const it = B.find(S, id), ways = B.options(S, it);
+  if (it.kind === 'habit') { const did = it.did === B.today() ? '' : B.today(); change(s => { B.find(s, id).did = did; }); return tell(did ? `「${it.title}」、今日の分はできました。` : `「${it.title}」を今日はまだに戻しました。`, true); }
+  // 分かれ目は、どちらになったかで先が変わる
+  if (ways.length && !result) return ask(`「${it.title}」は、どうなりましたか？`, ways.map(w => act_(w, () => finish(id, w), S.links.filter(l => l.from === id && l.when === w).map(l => t_(l.to)).join('') + 'へ')));
   const live = () => S.nodes.filter(n => ['ready', 'wait'].includes(B.status(S, n)));
   const was = new Set(live().map(n => n.id)), title = B.find(S, id).title;
-  change(s => { Object.assign(B.find(s, id), { done: true, touched: Date.now() }); s.later = s.later.filter(x => x !== id); });
+  change(s => { Object.assign(B.find(s, id), { done: true, result, touched: Date.now() }); s.later = s.later.filter(x => x !== id); });
   const opened = live().filter(n => !was.has(n.id));
   const mate = opened.find(n => n.in === B.find(S, id).in);
   if (S.focus === id) { S.focus = mate?.id ?? null; save(); }
@@ -216,7 +221,7 @@ async function pump() {
       tell(reply, false, words); render();
     } else {
       undo.push(JSON.stringify(S));
-      const old = S, kept = !B.find(S, S.at) && S.at !== null ? null : level().filter(n => !B.isDone(S, n));
+      const old = S, kept = !B.find(S, S.at) && S.at !== null ? null : level().filter(n => !B.isClosed(S, n));
       S = r.state; const now = B.find(S, S.focus);
       // 地図が変わらない一言（愚痴や疲れた）は、後で読み返さない
       if (now && r.changed.length) now.said = words.replace(/\s+/g, ' ').slice(-120);
@@ -226,7 +231,7 @@ async function pump() {
       if (stay) { S.at = old.at; S.focus = stay.id; if (r.changed.length) stay.said = now.said; fresh.add(stay.id); }
       save();
       tell(reply, r.changed.length > 0, words, stay ? [act_('中を見る', () => enter(stay.id))] : []); render(); home();
-      for (const id of r.changed) { const n = B.find(S, id); if (n.done && !B.find(old, id)?.done && n.in && askWhole(n.in)) break; }
+      for (const id of r.changed) { const n = B.find(S, id); if (n.in && B.status(old, B.find(old, n.in) ?? n) !== 'check' && askWhole(n.in)) break; }
     }
   } catch (e) {
     if (e?.code === 'not_granted') sample = null;
@@ -254,7 +259,7 @@ function whereWasI() {
 function goTo(id) {
   if (preview || !B.find(S, id)) return;
   const from = S.focus;
-  visit(s => { s.later = s.later.filter(x => x !== id); if (from && from !== id && !B.isDone(s, B.find(s, from)) && !s.later.includes(from)) s.later.push(from); s.focus = id; dive(s, id); });
+  visit(s => { s.later = s.later.filter(x => x !== id); if (from && from !== id && !B.isClosed(s, B.find(s, from)) && !s.later.includes(from)) s.later.push(from); s.focus = id; dive(s, id); });
   const n = B.find(S, S.focus) ?? B.find(S, id);
   tell(n.said && B.idleDays(n) ? `前は「${n.said}」と言っていました。` : `「${n.title}」の話です。`);
 }
@@ -274,18 +279,24 @@ const view = () => preview?.state ?? S;
 // 終わって1週間たったものはしまう。全体を見れば残っている
 const tucked = n => n.done && B.idleDays(n) >= 7;
 const level = () => B.inside(S, S.at).filter(n => n.x !== null && !tucked(n));
-function sub(s, n, st) {
-  if (st === 'done') return '終わった';
+const which = (s, n) => s.links.filter(l => l.to === n.id && l.when && !B.isClosed(s, B.find(s, l.from))).map(l => `「${l.when}」なら`)[0];
+// 状態と日付を並べる。日付はどの状態でも同じ所に出す
+function sub(s, n, st) { return [B.isClosed(s, n) ? '' : B.when(n), state_(s, n, st)].filter(Boolean).join('・'); }
+function state_(s, n, st) {
+  if (st === 'done') return n.result ? `「${n.result}」になった` : '終わった';
+  if (st === 'off') return '通らなかった道';
+  if (st === 'habit') return n.did === B.today() ? '今日はやった' : '続けること';
   if (st === 'wish') return 'いつか';
   if (st === 'check') return '中身は終わった';
   if (st === 'wait') { const d = B.idleDays(n); return (n.who ? n.who + '待ち' : '待ち') + (d ? ` ${d}日` : ''); }
   // 枝をまたいで待っているときは、線ではなく言葉で出す
+  if (st === 'rest' && which(s, n)) return which(s, n);
   if (st === 'rest') { const b = B.blockers(s, n).find(m => m.in !== n.in || !B.inside(s, s.at).includes(m)); if (b) return `「${b.title}」待ち`; }
-  const kids = B.inside(s, n.id).filter(k => !B.isDone(s, k)).length;
+  const kids = B.inside(s, n.id).filter(k => !B.isClosed(s, k)).length;
   if (kids && st !== 'rest') {
     const deep = B.below(s, n.id).filter(k => !B.inside(s, k.id).length), wait = deep.find(k => B.status(s, k) === 'wait');
     if (deep.some(k => B.status(s, k) === 'ready')) return '中に今できること';
-    if (wait) return '中で' + sub(s, wait, 'wait');
+    if (wait) return '中で' + state_(s, wait, 'wait');
   }
   return kids ? `中に${kids}つ` : st === 'ready' ? '今できる' : '';
 }
@@ -293,10 +304,10 @@ function render() {
   const held = document.activeElement?.dataset?.id, front = B.foreground(S), showAll = whole || !!preview;
   $('pieces').replaceChildren(...level().map(n => {
     const st = B.status(S, n);
-    const b = el('button', { className: 'item ' + st }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: [S.focus === n.id && 'いまここ', n === front.next && st === 'rest' && !sub(S, n, st).startsWith('「') ? 'その次' : sub(S, n, st)].filter(Boolean).join('・') })));
+    const b = el('button', { className: 'item ' + st }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: [S.focus === n.id && 'いまここ', n === front.next && st === 'rest' && !state_(S, n, st) ? 'その次' : '', sub(S, n, st)].filter(Boolean).join('・') })));
     b.dataset.id = n.id;
     for (const [c, on] of [['here', S.focus === n.id], ['next', n === front.next], ['near', front.near.includes(n)], ['new', fresh.has(n.id)], ['target', picked === n.id],
-      ['many', B.inside(S, n.id).length], ['long', n.title.length > 9], ['haze', S.focus !== n.id && !front.near.includes(n)], ['clear', fresh.has(n.id)]]) b.classList.toggle(c, !!on);
+      ['many', B.inside(S, n.id).length], ['long', n.title.length > 9], ['haze', S.focus !== n.id && !front.near.includes(n) && (B.find(S, S.focus) || front.near.length)], ['clear', fresh.has(n.id)]]) b.classList.toggle(c, !!on);
     b.style.transform = `translate(${n.x}px,${n.y}px)`;
     return b;
   }));
@@ -308,7 +319,7 @@ function render() {
   $('form').hidden = joining; $('box').classList.toggle('off', !!picked);
   $('words').placeholder = picked ? 'これについて話す' : '思いついたまま';
   $('chips').replaceChildren(...box.map(n => {
-    const b = el('button', { textContent: (n.done ? '済 ' : n.kind === 'wish' ? 'いつか：' : '') + n.title, className: (n.kind === 'wish' ? 'wish ' : '') + (fresh.has(n.id) ? 'new' : '') });
+    const b = el('button', { textContent: (n.done ? '済 ' : n.kind === 'wish' ? 'いつか：' : n.kind === 'habit' ? '続ける：' : '') + n.title, className: (n.kind === 'wish' ? 'wish ' : '') + (fresh.has(n.id) ? 'new' : '') });
     b.dataset.id = n.id; return b;
   }));
   const p = B.find(S, S.at);
@@ -339,27 +350,27 @@ function renderWhole() {
 }
 function drawWhole(tight) {
   const s = view(), box = $('whole'), stacks = [];
-  const changed = n => { const o = B.find(S, n.id); return !!preview && !!B.find(s, n.id) && (!o || o.title !== n.title || o.in !== n.in || o.done !== n.done || o.kind !== n.kind || links(S, n) !== links(s, n)); };
+  const changed = n => { const o = B.find(S, n.id); return !!preview && !!B.find(s, n.id) && (!o || B.facts(o) !== B.facts(n) || links(S, n) !== links(s, n)); };
   const here = n => !preview && S.focus === n.id;
   const go = n => { if (preview) return; whole = false; if (B.inInbox(S, n)) { trayOpen = true; picked = n.id; render(); } else goTo(n.id); };
   // 今いる所・今できること・待ち・変わる所が中にあれば、たたまない
   const live = n => B.inside(s, n.id).some(k => here(k) || changed(k) || (!preview && ['ready', 'wait', 'check'].includes(B.status(s, k))) || live(k));
   const word = n => {
-    if (B.inInbox(s, n)) return n.kind === 'wish' ? 'いつか' : '';
-    const st = B.status(s, n), far = st === 'rest' && s.links.find(l => l.to === n.id && B.find(s, l.from).in !== n.in && !B.isDone(s, B.find(s, l.from)));
-    return [here(n) && 'いまここ', st === 'ready' ? '今できる' : far ? `「${B.find(s, far.from).title}」待ち` : ['wait', 'check', 'wish'].includes(st) ? sub(s, n, st) : ''].filter(Boolean).join('・');
+    if (B.inInbox(s, n)) return [B.when(n), !B.ends(n) && state_(s, n, n.kind)].filter(Boolean).join('・');
+    const st = B.status(s, n), far = st === 'rest' && s.links.find(l => l.to === n.id && B.find(s, l.from).in !== n.in && !B.isClosed(s, B.find(s, l.from)));
+    return [here(n) && 'いまここ', n.top && !B.isClosed(s, n) && 'いちばん大事', !B.isClosed(s, n) && B.when(n), st === 'ready' ? '今できる' : far ? `「${B.find(s, far.from).title}」待ち` : ['wait', 'check', 'wish', 'habit', 'off'].includes(st) || (st === 'done' && n.result) ? state_(s, n, st) : st === 'rest' ? which(s, n) : ''].filter(Boolean).join('・');
   };
   const mark = (e, n) => { e.dataset.n = n.id; e.classList.toggle('new', changed(n)); e.classList.toggle('here', here(n)); return e; };
   const leaf = (n, cls = '', say = word(n), act = () => go(n)) => mark(el('button', { className: `leaf ${B.inInbox(s, n) && !n.done ? 'loose1' : B.status(s, n)} ${cls}`, onclick: act }, el('b', { textContent: n.title }), ...(say ? [el('i', { textContent: say })] : [])), n);
   const part = n => {
     const kids = B.inside(s, n.id);
-    if (!kids.length || B.isDone(s, n)) return leaf(n, kids.length ? 'fold' : '');
-    if (tight && !live(n) && !opened.has(n.id)) return leaf(n, 'fold', `中に${kids.filter(k => !B.isDone(s, k)).length}つ`, () => { opened.add(n.id); drawWhole(true); });
+    if (!kids.length || B.isClosed(s, n)) return leaf(n, kids.length ? 'fold' : '');
+    if (tight && !live(n) && !opened.has(n.id)) return leaf(n, 'fold', `中に${kids.filter(k => !B.isClosed(s, k)).length}つ`, () => { opened.add(n.id); drawWhole(true); });
     const w = word(n);
     return mark(el('div', { className: `part ${B.status(s, n)}` }, el('button', { className: 'name', onclick: () => go(n) }, el('b', { textContent: n.title }), ...(w ? [el('i', { textContent: w })] : [])), stack(B.shape(s, n.id))), n);
   };
   const stack = rows => {
-    const past = rows.filter(r => r.round && r.items.every(n => B.isDone(s, n))), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true');
+    const past = rows.filter(r => r.round && r.items.every(n => B.isClosed(s, n))), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true');
     const e = el('div', { className: 'stack' }, ...rows.map(r => {
       if (tight && past.includes(r)) return r === past.at(-1) ? el('small', { textContent: `${past.length > 1 ? '1〜' : ''}${r.round}回目 終わった` }) : null;
       const l = el('div', { className: 'layer' + (r.round ? ' round' : '') }, ...(r.round ? [el('small', { textContent: `${r.round}回目` })] : []), ...r.items.map(part));
@@ -387,7 +398,7 @@ function drawWhole(tight) {
     }).join('');
   }
 }
-const links = (s, n) => s.links.filter(l => l.to === n.id).map(l => l.from).sort().join();
+const links = (s, n) => s.links.filter(l => l.to === n.id).map(l => l.from + (l.when ?? '')).sort().join();
 function lines() {
   const out = [], on = new Map(level().map(n => [n.id, n]));
   for (const l of S.links) {
@@ -427,20 +438,23 @@ function renderSheet() {
   const act = (textContent, onclick) => el('button', { textContent, onclick });
   const near = S.links.filter(l => l.from === n.id || l.to === n.id).map(l => {
     const other = B.find(S, l.from === n.id ? l.to : l.from);
-    return el('li', {}, el('span', { textContent: (l.from === n.id ? `このあと「${other.title}」` : `「${other.title}」のあと`) + (l.sure ? '' : '（AIの推測）') }),
+    return el('li', {}, el('span', { textContent: (l.from === n.id ? `${l.when ? `「${l.when}」なら` : 'このあと'}「${other.title}」` : `「${other.title}」${l.when ? `が「${l.when}」なら` : 'のあと'}`) + (l.sure ? '' : '（AIの推測）') }),
       ...(l.sure ? [] : [act('合っている', () => change(() => { link(l).sure = true; }))]),
       act('切る', () => change(s => { s.links = s.links.filter(x => x !== link(l)); })));
   });
-  const kind = el('select', { id: 'kind', onchange: e => { const v = e.target.value; change(() => { me().kind = v; }); } }, ...Object.entries(KIND).map(([value, textContent]) => el('option', { value, textContent, selected: value === n.kind })));
+  const date = (name, value, set) => el('label', {}, name, el('input', { type: 'date', value, onchange: e => { const v = e.target.value; change(() => set(v)); } }));
+  const kind = el('select', { id: 'kind', onchange: e => { const v = e.target.value; change(s => { B.setKind(s, n.id, v); }); } }, ...Object.entries(KIND).map(([value, textContent]) => el('option', { value, textContent, selected: value === n.kind })));
   kind.setAttribute('aria-label', '種類');
   if (joining) return box.replaceChildren(el('div', { className: 'row' }, `「${n.title}」とつなげるものを選んでください`, act('やめる', () => { joining = false; render(); })));
   box.replaceChildren(el('div', { className: 'row' }, title, act('閉じる', () => { picked = null; render(); })),
     el('div', { className: 'row' },
-      act(n.done ? '終わっていない' : '終わった', () => { if (n.done) change(() => { Object.assign(me(), { done: false, touched: Date.now() }); }); else { picked = null; finish(n.id); } }),
+      act(n.kind === 'habit' ? (n.did === B.today() ? '今日はまだ' : '今日やった') : n.done ? '終わっていない' : '終わった', () => { if (n.done) change(s => { Object.assign(me(), { done: false, result: '', touched: Date.now() }); B.reopen(s, n.id); }); else { picked = null; finish(n.id); } }),
       ...(S.at === n.id ? [] : [act('つなげる', () => { joining = true; render(); }), ...(kids ? [] : [act('中を分ける', () => enter(n.id))])])),
     el('details', { open: more, ontoggle: e => { more = e.target.open; } }, el('summary', { textContent: 'つながりと種類' }),
       el('div', { className: 'row' }, kind, ...(n.in ? [act('ひとつ外に出す', () => { picked = null; putIn(n.id, B.find(S, n.in).in); })] : []),
         act('消す', () => { const t = n.title, k = B.below(S, n.id).length; picked = null; change(s => B.removeNode(s, n.id, true)); tell(`「${t}」${k ? `と中の${k}つ` : ''}を消しました。`, true); })),
+      ...(B.ends(n) ? [el('div', { className: 'row' }, date('締切', n.by, v => { me().by = v; }), ...(n.on.length > 1 ? [`候補 ${n.on.map(B.md).join('、')}`] : []), date(n.on.length > 1 ? '決まった日' : 'やる日', n.on.length === 1 ? n.on[0] : '', v => { me().on = v ? [v] : []; }),
+        act(n.top ? 'いちばん大事を外す' : 'いちばん大事', () => change(() => { me().top = !n.top; })))] : []),
       el('ul', {}, ...near)));
 }
 

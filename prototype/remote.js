@@ -24,7 +24,7 @@ export async function remote(onClash) {
   return { doc: () => ({
     get: async () => first,
     set: async state => {
-      const a = await call('api/map', { method: 'PUT', body: JSON.stringify({ base, state }) });
+      const a = await call('api/map', { method: 'PUT', body: JSON.stringify({ form: 3, base, state }) });
       if (a.status === 409) { const now = (await a.json()).state; base = now.rev; onClash(now); return; }
       if (!a.ok) throw new Error(`HTTP ${a.status}`);
       base = state.rev;

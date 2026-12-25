@@ -1,84 +1,109 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, clean, applyOps, status, trail, inInbox, example, find, addLink, removeNode, choices, stalled, stale, outline, foreground, tidy, W, H } from '../prototype/board.js';
+import * as B from '../prototype/board.js';
+const { empty, clean, applyOps, status, trail, inInbox, example, find, addLink, moveInto, removeNode, choices, stalled, stale, outline, foreground, tree, around, W, H } = B;
 
 const by = (s, t) => s.nodes.find(n => n.title === t);
-const slack = { focus: 'c', ops: [
-  { op: 'link', from: 'a', to: 'b', sure: true }, { op: 'link', from: 'b', to: 'c', sure: true },
-  { op: 'add', id: 'a', title: '送る' }, { op: 'add', id: 'b', title: '返事', kind: 'wait', parent: 'a' },
-  { op: 'add', id: 'c', title: '着手', parent: 'b' }] };
+const names = a => a.map(n => n.title);
+
+test('論文を書いた次は卒業ではなく、中で続きが増えていく', () => {
+  let s = applyOps(empty(), { focus: 'w', ops: [
+    { op: 'add', id: 'g', title: '卒業研究' }, { op: 'add', id: 'p', title: '卒業論文', in: 'g' }, { op: 'add', id: 'w', title: '書く', in: 'p' }] }).state;
+  assert.equal(foreground(s).next, null);
+  s = applyOps(s, { ops: [{ op: 'add', id: 'c', title: 'チェック', in: by(s, '卒業論文').id, kind: 'wait' }, { op: 'link', from: by(s, '書く').id, to: 'c' },
+    { op: 'add', id: 'f', title: '第1回修正', in: by(s, '卒業論文').id }, { op: 'link', from: 'c', to: 'f' }] }).state;
+  assert.equal(foreground(s).next.title, 'チェック');
+  assert.deepEqual(tree(s).map(r => [r.node.title, r.depth]), [['卒業研究', 0], ['卒業論文', 1], ['書く', 2], ['チェック', 2], ['第1回修正', 2]]);
+  for (const t of ['書く', 'チェック', '第1回修正']) by(s, t).done = true;
+  assert.equal(status(s, by(s, '卒業論文')), 'check');
+  assert.equal(by(s, '卒業論文').done, false);
+  by(s, '卒業論文').done = true;
+  assert.equal(status(s, by(s, '卒業研究')), 'check');
+  s = applyOps(s, { ops: [{ op: 'add', id: 'f2', title: '第2回修正', in: by(s, '卒業論文').id }] }).state;
+  assert.equal(status(s, by(s, '卒業論文')), 'open');
+});
 
 test('送る→返事→着手が、できる/待ち/休みに分かれ、終わると進む', () => {
-  let s = applyOps(empty(), slack).state;
+  let s = applyOps(empty(), { focus: 'c', ops: [{ op: 'link', from: 'a', to: 'b', sure: true }, { op: 'link', from: 'b', to: 'c', sure: true },
+    { op: 'add', id: 'a', title: '送る' }, { op: 'add', id: 'b', title: '返事', kind: 'wait', via: 'a' }, { op: 'add', id: 'c', title: '着手', via: 'b' }] }).state;
   const st = () => ['送る', '返事', '着手'].map(t => status(s, by(s, t)));
   assert.deepEqual(st(), ['ready', 'rest', 'rest']);
-  s = applyOps(s, { ops: [{ op: 'update', id: by(s, '送る').id, done: true }] }).state;
-  assert.deepEqual(st(), ['done', 'wait', 'rest']);
-  s = applyOps(s, { ops: [{ op: 'update', id: by(s, '返事').id, done: true }] }).state;
-  assert.deepEqual(st(), ['done', 'done', 'ready']);
-  assert.deepEqual(trail(s).map(n => n.title), ['送る', '返事', '着手']);
+  by(s, '送る').done = true; assert.deepEqual(st(), ['done', 'wait', 'rest']);
+  by(s, '返事').done = true; assert.deepEqual(st(), ['done', 'done', 'ready']);
+  assert.deepEqual(names(trail(s)), ['送る', '返事', '着手']);
 });
 
-test('元の地図は変わらず、置いてある考えは動かない', () => {
-  const s = example(), before = JSON.stringify(s);
-  const r = applyOps(s, { ops: [{ op: 'add', id: 'x', title: '謝礼の予算' }, { op: 'link', from: 'x', to: 'reward' }] });
-  assert.equal(JSON.stringify(s), before);
-  for (const n of s.nodes) assert.deepEqual([find(r.state, n.id).x, find(r.state, n.id).y], [n.x, n.y]);
-  assert.equal(r.state.links.at(-1).sure, false);
-});
-
-test('循環と自分自身へのつなぎは拒む', () => {
+test('包むものが待っていれば中も待つ。包むものが終われば中も終わり', () => {
   const s = example();
-  assert.equal(addLink(s, 'goal', 'reward'), false);
-  assert.equal(addLink(s, 'goal', 'goal'), false);
+  assert.equal(status(s, find(s, 'write')), 'rest');
+  assert.deepEqual(B.blockers(s, find(s, 'write')).map(n => n.id), ['collect']);
+  find(s, 'ethics').done = true;
+  assert.equal(status(s, find(s, 'reward')), 'done');
 });
 
-test('2か所以上を壊す変更は、AIが言わなくても提案になる', () => {
+test('包むものへの矢印、入れ子の輪、枝をまたぐ堂々巡りは拒む', () => {
+  const s = example(), before = JSON.stringify(s);
+  assert.equal(addLink(s, 'write', 'paper'), false);
+  assert.equal(addLink(s, 'goal', 'write'), false);
+  assert.equal(addLink(s, 'write', 'reward'), false);
+  assert.equal(moveInto(s, 'goal', 'write'), false);
+  assert.equal(moveInto(s, 'paper', 'consent'), false);
+  assert.equal(JSON.stringify(s), before);
+});
+
+test('元は変わらず、置いてあるものは動かず、同じ階で重ならない', () => {
+  const s = example(), before = JSON.stringify(s);
+  const r = applyOps(s, { ops: Array.from({ length: 9 }, (_, i) => ({ op: 'add', title: 't' + i, in: 'consent' })) }).state;
+  assert.equal(JSON.stringify(s), before);
+  for (const n of s.nodes) assert.deepEqual([find(r, n.id).x, find(r, n.id).y], [n.x, n.y]);
+  for (const a of r.nodes) for (const b of r.nodes) if (a !== b && a.in === b.in && a.x !== null && b.x !== null)
+    assert.ok(Math.abs(a.x - b.x) >= W || Math.abs(a.y - b.y) >= H, a.title + b.title);
+  assert.equal(inInbox(r, find(r, 'book')), true);
+});
+
+test('前の形の保存データを、なくさずに移す', () => {
+  const n = (id, o = {}) => ({ id, title: id, kind: 'task', x: 1, y: 1, ...o });
+  const old = { nodes: [n('g', { kind: 'goal' }), n('w', { parent: 'g', x: 5, y: 120 }), n('c', { x: 5, y: 240 }), n('memo', { x: null, y: null }), n('solo', { x: 900 }), n('solo2', { x: 900, y: 200 })],
+    links: [['w', 'g'], ['c', 'w'], ['c', 'g'], ['solo2', 'solo']].map(([from, to]) => ({ from, to, sure: true })), focus: 'w', later: ['c'] };
+  const s = clean(old);
+  assert.equal(s.nodes.length, 6);
+  assert.deepEqual([find(s, 'w').in, find(s, 'c').in, find(s, 'solo').in], ['g', 'g', null]);
+  assert.deepEqual(s.links.map(l => l.from + l.to), ['cw', 'solo2solo']);
+  assert.deepEqual([find(s, 'w').x, find(s, 'w').y, s.at, s.focus], [5, 120, 'g', 'w']);
+  assert.equal(inInbox(s, find(s, 'memo')), true);
+  assert.deepEqual(clean(structuredClone(s)), s);
+});
+
+test('大きな組み替えは提案になる。消しても順番と中身は残る', () => {
   const s = example();
   assert.equal(applyOps(s, { ops: [{ op: 'remove', id: 'prof' }] }).propose, false);
   assert.equal(applyOps(s, { ops: [{ op: 'remove', id: 'prof' }, { op: 'remove', id: 'ethics' }] }).propose, true);
+  removeNode(s, 'review');
+  assert.ok(s.links.some(l => l.from === 'write' && l.to === 'fix'));
+  removeNode(s, 'consent'); assert.equal(find(s, 'body').in, 'ethics');
+  removeNode(s, 'ethics', true); assert.equal(find(s, 'body'), undefined);
+  assert.equal(s.focus, null);
 });
 
-test('つながりのない考えはインボックス。考えは重ならない', () => {
-  const ops = Array.from({ length: 9 }, (_, i) => [{ op: 'add', id: 'n' + i, title: 't' + i }, { op: 'link', from: 'n' + i, to: 'goal' }]).flat();
-  const s = applyOps(example(), { ops }).state;
-  assert.equal(inInbox(s, find(s, 'book')), true);
-  const on = s.nodes.filter(n => n.x !== null);
-  for (const a of on) for (const b of on) if (a !== b) assert.ok(Math.abs(a.x - b.x) >= W || Math.abs(a.y - b.y) >= H, a.title + b.title);
-});
-
-test('壊れた入力でも落ちない。消すと話の道は親へつながる', () => {
-  clean(null); clean({ nodes: [null, { id: 1 }], links: [null] });
-  applyOps(empty(), null); applyOps(empty(), { ops: [null, { op: 'link' }, { op: 'update', id: 'z' }], focus: 'z', later: ['z'] });
-  const s = example(); removeNode(s, 'consent');
-  assert.deepEqual(trail(s).map(n => n.id), ['goal', 'ethics', 'reward']);
-});
-
-test('疲れている日は軽いもの1つだけ。いつかやりたいことは勧めない', () => {
+test('疲れている日は軽いもの1つだけ。いつかと待ちは勧めない', () => {
   const s = example();
-  assert.deepEqual(choices(s, 'low').map(c => c.node.id), ['book']);
-  assert.ok(choices(s, 'high').length <= 3);
-  assert.ok(choices(s, 'high').every(c => c.node.kind === 'task'));
+  assert.ok(choices(s, 'low').length === 1 && choices(s, 'low')[0].node.light);
+  assert.ok(choices(s, 'high').length <= 3 && choices(s, 'high').every(c => status(s, c.node) === 'ready'));
   assert.equal(status(s, find(s, 'trip')), 'wish');
 });
 
-test('滞りは待ちだけ、棚卸しは5つまで。書き出しに全部の考えが載る', () => {
+test('滞りは待ちだけ、棚卸しは5つまで。書き出しに全部載る', () => {
   const s = example();
-  assert.deepEqual(stalled(s).map(n => n.id), ['prof']);
+  assert.deepEqual(stalled(s).map(n => n.id), ['reply']);
   for (const n of s.nodes) n.touched = 0;
-  assert.ok(stale(s).length <= 5);
-  assert.ok(stale(s).every(n => n.kind !== 'wish'));
+  assert.ok(stale(s).length <= 5 && stale(s).every(n => n.kind !== 'wish'));
   for (const n of s.nodes) assert.ok(outline(s).includes(n.title));
 });
 
-test('前に見えるのは今・次・数個だけ。整理しても元の場所は変わらない', () => {
-  const s = example();
-  assert.equal(foreground(s).next.id, 'consent');
-  s.focus = 'collect';
-  assert.equal(foreground(s).next.id, 'prof');
-  assert.ok(foreground(s).near.length <= 4);
-  s.focus = null; assert.ok(foreground(s).next);
-  assert.equal(foreground(empty()).next, null);
-  const before = JSON.stringify(s); tidy(s);
-  assert.equal(JSON.stringify(s), before);
+test('壊れた入力でも落ちない', () => {
+  clean(null); clean({ nodes: [null, { id: 1 }], links: [null] });
+  clean({ v: 2, nodes: [{ id: 'a', title: 'a', in: 'b' }, { id: 'b', title: 'b', in: 'a' }] });
+  applyOps(empty(), null); applyOps(empty(), { ops: [null, { op: 'link' }, { op: 'update', id: 'z' }, { op: 'move', id: 'z' }], focus: 'z', later: ['z'] });
+  const s = example(); assert.deepEqual(around(s, 'reward').map(n => n.id), ['goal', 'ethics', 'consent']);
+  assert.equal(foreground(s).next.id, 'body');
 });

@@ -17,6 +17,10 @@
 | 曖昧な絵は、新しい解釈を生むことがある | [Tversky](https://www.tc.columbia.edu/faculty/bt2158/faculty-profile/files/2002_Tversky_Whatdosketchessayaboutthinking.PDF) | [結果は割れている](https://www.research.ed.ac.uk/en/publications/a-sketch-is-not-enough-dynamic-external-support-increases-creativ/) | はっきりしないものは、はっきりさせずに見せる |
 | 外に預けるのは有効。「何を」より「いつ」の手がかりが効く可能性 | [Gilbert 2022](https://link.springer.com/article/10.3758/s13423-022-02139-4) | 有力。後半は個別研究 | 待ちは「何が起きたら動くか」で持つ |
 | 心の映像の鮮明さは人によって大きく違う | [アファンタジア研究](https://pmc.ncbi.nlm.nih.gov/articles/PMC7856239) | 有力 | 万人の「頭の中の見た目」はない |
+| 出来事を「全体と部分」の入れ子で捉える。入れ子は目的と小さな目的に対応する | [Zacks & Tversky 2001](https://profiles.wustl.edu/en/publications/event-structure-in-perception-and-conception/) | 有力 | どの考えも中に考えを持てる |
+| 計画の研究では、分解（含まれる）と順番を別の情報として持つ | [HTN計画の概説](https://arxiv.org/pdf/1403.7426) | 工学の定番。人の頭の証拠ではない | 含まれると順番を混ぜない |
+| 「確かめる→動く→確かめる」を入れ子で繰り返す | [TOTE（Botvinickの総説）](https://pmc.ncbi.nlm.nih.gov/articles/PMC2957875) | 古典的なモデル | 中身が終わったら、全体も終わりか本人に聞く |
+| 細かい手順は最初から全部は挙がらない | [計画の見積もり研究](https://dlab.sauder.ubc.ca/sjdm/journal/16/16101/jdm16101.html) | 分けて考えさせる効果は結果が割れている | 後から増える前提にする |
 
 ## 以前の説明の訂正
 

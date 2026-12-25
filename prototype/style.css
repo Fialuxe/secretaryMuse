@@ -13,7 +13,8 @@ button:disabled{opacity:.4;cursor:default}
 header{display:flex;align-items:center;gap:2px;padding:2px 8px;flex:none}
 header button,summary{border:0;font-weight:400;font-size:14px;color:var(--soft);padding:0 8px}
 #crumbs{flex:1;display:flex;overflow-x:auto;scrollbar-width:none}
-#crumbs button{flex:none}#crumbs button::after{content:"›";margin-left:8px}
+#crumbs button{flex:none}#crumbs button:not(:last-child)::after{content:"›";margin-left:8px}
+#crumbs [aria-current]{font-weight:700;font-size:16px;color:var(--ink)}
 #lost{flex:none}
 #menu{position:relative;flex:none}
 summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;font-size:22px;cursor:pointer}summary::-webkit-details-marker{display:none}
@@ -34,7 +35,6 @@ summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;f
 .item.rest b{font-weight:400}
 .item.ready{background:var(--can);color:#14161c}
 .item.wait{background:var(--bg);color:var(--ink);border:2px dashed var(--line)}
-.item.goal{background:var(--ink);color:var(--bg)}.item.goal b{font-size:18px;font-weight:700}
 .item.done{background:none}.item.done b{text-decoration:line-through;font-weight:400}
 .item.here{background:var(--now);color:#fff;border:0}
 .item.new{outline:3px solid var(--new);outline-offset:3px}
@@ -42,9 +42,18 @@ summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;f
 .item.gone{opacity:.5}.item.gone b{text-decoration:line-through}
 .item.faint{opacity:.2}
 .item.drag{z-index:5;cursor:grabbing}
-#counts{position:absolute;left:0;right:0;top:0;padding:8px 12px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x;pointer-events:none}
-#counts button{pointer-events:auto;flex:none;background:var(--panel);font-size:14px;padding:0 10px}
-#counts [aria-pressed=true]{background:var(--ink);color:var(--panel)}
+#whole{position:absolute;inset:0;overflow:auto;background:var(--bg);padding:4px 8px 90px;touch-action:pan-y;cursor:default}
+#whole .row{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px;width:100%;border:0;border-radius:10px;text-align:left;white-space:normal;padding:9px 12px;font-size:16px}
+#whole i{font-style:normal;font-weight:400;font-size:14px;color:var(--soft)}
+#whole .rest b{font-weight:400;color:var(--soft)}
+#whole .ready b{background:var(--can);color:#14161c;border-radius:6px;padding:1px 7px;margin-left:-7px}
+#whole .wait b{border-bottom:2px dashed var(--line)}
+#whole .done b,#whole .gone b{text-decoration:line-through;font-weight:400;color:var(--soft)}
+#whole .here{background:var(--rest)}#whole .faint{opacity:.3}
+#whole .new{outline:2px solid var(--new);outline-offset:-2px}
+#counts{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:4px 0 8px}
+#counts button{flex:none;font-size:14px;padding:0 10px}
+#counts [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #sheet{flex:none;padding:8px 12px;border-top:1px solid var(--edge);max-height:45%;overflow:auto}#sheet details{margin-top:4px}#sheet summary{width:auto;height:40px;font-size:14px;place-items:center start;padding:0}
 #sheet .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 #sheet input{flex:1;min-width:150px}
@@ -72,7 +81,7 @@ form{display:flex;gap:8px;align-items:flex-end;margin:0;padding:8px 12px max(8px
 textarea{flex:1;resize:none;max-height:140px}
 #mic[aria-pressed=true]{background:var(--ink);color:var(--panel)}
 #saved{display:block;font-size:13px;color:var(--new);padding:0 12px 8px;text-align:center}#saved:empty{display:none}
-#blank{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;font-size:26px;font-weight:700;line-height:1.35;pointer-events:none}
+#blank{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;font-size:24px;font-weight:700;line-height:1.4;white-space:pre-line;padding:0 24px;pointer-events:none}
 /* 頭の中: 今と次だけがはっきりして、あとはもや */
 #world.glide{transition:transform .45s ease}
 #world.mind .item{background:none;border:0;color:var(--ink)}
@@ -85,7 +94,7 @@ textarea{flex:1;resize:none;max-height:140px}
 #world.mind .haze:is(.clear,.target,:hover,:focus-visible){filter:none;opacity:1;color:var(--ink)}
 #world.mind .haze.faint{opacity:.25}
 @media(prefers-reduced-motion:reduce){#world.glide{transition:none}}
-/* 引いて見るときは、名前だけを大きく */
-#world.far .item i{display:none}#world.far .item span{font-size:22px;line-height:1.12}#world.far .item{padding:4px 8px}#world.far .item.goal b{font-size:26px}
 select{font:inherit;color:inherit;background:light-dark(#fff,#1a1d26);border:1.5px solid var(--edge);border-radius:12px;min-height:44px;padding:0 8px}
 #chips .wish{background:none;color:var(--ink);border-style:dashed}
+/* 中に考えを持つものは、重なって見える */
+.item.many::before{content:"";position:absolute;inset:7px -7px -7px 7px;border:2px solid var(--edge);border-left:0;border-top:0;border-radius:22px}

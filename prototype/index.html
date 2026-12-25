@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <title>頭の中</title>
-<meta name="claude:search" content="A Japanese thinking map where a person talks freely and an AI turns the words into connected thoughts on a plain canvas. The current thought is large and sharp, the next step is visible, and everything else stays hazy until asked for. It shows what can be done now, what is waiting on someone, and a breadcrumb trail back to where the conversation started. Thoughts can be dragged and joined by hand. Also a dependency map, mind map, or task graph.">
+<meta name="claude:search" content="A Japanese thinking map where a person talks freely and an AI turns the words into connected thoughts on a plain canvas. The current thought is large and sharp, the next step is visible, and everything else stays hazy until asked for. It shows what can be done now, what is waiting on someone, and a breadcrumb trail back to where the conversation started. Any thought can hold more thoughts inside, like folders, and can be opened. Thoughts can be dragged and joined by hand. Also a dependency map, mind map, or task graph.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header id="path">
-  <nav id="crumbs" aria-label="来た道"></nav>
+  <nav id="crumbs" aria-label="包んでいるもの"></nav>
   <button id="lost">何の話だっけ？</button>
   <details id="menu"><summary aria-label="ほかの操作">…</summary><div>
     <button id="undo" disabled>元に戻す</button>
-    <button id="tidy">整理して見る</button>
+    <button id="tidy">全体を見る</button>
     <button id="take">今、取るなら</button>
     <button id="copy">文字で書き出す</button>
     <button id="fresh">まっさらにする</button>
@@ -23,9 +23,9 @@
 </header>
 
 <main id="board" aria-label="考えのつながり">
-  <div id="world"><svg id="lines" aria-hidden="true"></svg><div id="pieces"></div></div>
-  <p id="blank" hidden>今いちばん<br>気になっていることは？</p>
-  <div id="counts" role="group" aria-label="絞り込み" hidden></div>
+  <div id="world" class="mind"><svg id="lines" aria-hidden="true"></svg><div id="pieces"></div></div>
+  <p id="blank" hidden></p>
+  <div id="whole" aria-label="全体" hidden></div>
   <div id="say" role="status" aria-live="polite" hidden></div>
 </main>
 

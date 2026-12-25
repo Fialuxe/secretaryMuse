@@ -3,11 +3,10 @@ import { buildPrompt, draftPrompt } from './prompt.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const LABEL = { ready: '今できる', wait: '待ち', check: '中身は終わった', rest: 'まだ考えなくていい', done: '終わった' };
 const KIND = { task: '自分がやること', wait: '相手を待つこと', wish: 'いつかやりたいこと' };
 const LS = 'atama-board-v1';
 
-let S = B.example(), preview = null, fresh = new Set(), picked = null, joining = false, filter = null;
+let S = B.example(), preview = null, fresh = new Set(), picked = null, joining = false;
 let sample = null, db = null, ready = false, busy = false, queue = [], recent = [], undo = [];
 let cam = { x: 0, y: 0, z: 1 }, line = null, dragging = false, failed = '', whole = false, trayOpen = false;
 
@@ -273,7 +272,7 @@ function render() {
   const box = S.nodes.filter(n => B.inInbox(S, n) && !tucked(n)).sort((a, b) => (a.kind === 'wish') - (b.kind === 'wish'));
   $('box').hidden = !box.length; $('box').textContent = `つなぐ前 ${box.length}`; $('box').classList.toggle('new', box.some(n => fresh.has(n.id)));
   if (!box.length) trayOpen = false;
-  $('tray').hidden = !trayOpen || (!!picked && !joining); $('box').setAttribute('aria-expanded', trayOpen);
+  $('tray').hidden = !trayOpen || showAll || (!!picked && !joining); $('box').setAttribute('aria-expanded', trayOpen);
   $('form').hidden = !!picked && !joining;
   $('chips').replaceChildren(...box.map(n => {
     const b = el('button', { textContent: (n.done ? '済 ' : n.kind === 'wish' ? 'いつか：' : '') + n.title, className: (n.kind === 'wish' ? 'wish ' : '') + (fresh.has(n.id) ? 'new' : '') });
@@ -296,26 +295,50 @@ function render() {
   renderSheet(); renderSay();
   if (held) document.querySelector(`[data-id="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
 }
-// 全体。入れ子と順番どおりに並べる。組み直し案もここで見比べる
+// 全体の形。入れ子は囲い、順番は下から上、同時にできるものは横、繰り返しは回ごとの段
 function renderWhole() {
-  const s = view(), was = $('whole').scrollTop, tally = {};
-  for (const n of s.nodes) { const st = B.status(s, n); if (st !== 'open') tally[st] = (tally[st] || 0) + 1; }
+  const s = view(), box = $('whole');
   const changed = n => { const o = B.find(S, n.id); return !o || o.title !== n.title || o.in !== n.in || o.done !== n.done || o.kind !== n.kind || links(S, n) !== links(s, n); };
-  const row = (s, { node: n, depth }, dead) => {
-    const st = B.status(s, n), b = el('button', { className: `row ${st}${dead ? ' gone' : ''}${preview && !dead && changed(n) ? ' new' : ''}${!preview && S.focus === n.id ? ' here' : ''}${filter && filter !== st ? ' faint' : ''}`,
-      onclick: () => { if (preview) return; whole = false; filter = null; if (B.inInbox(S, n)) { trayOpen = true; picked = n.id; render(); } else goTo(n.id); } },
-      el('b', { textContent: n.title }), el('i', { textContent: dead ? '外す' : st === 'rest' ? `「${B.blockers(s, n)[0].title}」のあと` : st === 'open' ? '' : sub(s, n, st) }));
-    b.style.paddingLeft = 14 + depth * 22 + 'px'; return b;
+  const go = n => { if (preview) return; whole = false; if (B.inInbox(S, n)) { trayOpen = true; picked = n.id; render(); } else goTo(n.id); };
+  const leaf = (n, cls = '') => {
+    const st = B.status(s, n), wait = st === 'wait' ? sub(s, n, st) : '';
+    const b = el('button', { className: `leaf ${st} ${cls}`, onclick: () => go(n) }, el('b', { textContent: n.title }), ...(wait ? [el('i', { textContent: wait })] : []));
+    b.dataset.n = n.id; b.classList.toggle('new', !!preview && !cls && changed(n)); b.classList.toggle('here', !preview && S.focus === n.id);
+    return b;
   };
-  const gone = preview ? S.nodes.filter(n => !B.find(s, n.id)) : [];
-  $('whole').replaceChildren(
-    ...(preview ? [] : [el('div', { id: 'counts' }, ...Object.keys(LABEL).filter(k => tally[k]).map(k => {
-      const b = el('button', { textContent: `${LABEL[k]} ${tally[k]}`, onclick: () => { filter = filter === k ? null : k; render(); } });
-      b.setAttribute('aria-pressed', filter === k); return b;
-    }))]),
-    ...B.tree(s).map(r => row(s, r)), ...gone.map(node => row(S, { node, depth: 0 }, true)));
-  $('whole').scrollTop = was;
-  if (preview && !was) $('whole').querySelector('.new')?.scrollIntoView({ block: 'center' });
+  const part = n => {
+    const rows = B.shape(s, n.id);
+    if (!rows.length || B.isDone(s, n)) return leaf(n); // 終わったまとまりは、たたむ
+    const st = B.status(s, n), d = el('div', { className: `part ${st}` }, el('button', { className: 'name', textContent: n.title, onclick: () => go(n) }), stack(rows));
+    d.dataset.n = n.id; d.classList.toggle('new', !!preview && changed(n));
+    return d;
+  };
+  const stack = rows => el('div', { className: 'stack' }, ...rows.map(r => {
+    const e = el('div', { className: 'layer' + (r.round ? ' round' : '') }, ...(r.round ? [el('small', { textContent: `${r.round}回目` })] : []), ...r.items.map(part));
+    if (r.round) e.style.gridTemplateColumns = `auto repeat(${r.of}, 1fr)`;
+    return e;
+  }));
+  const loose = s.nodes.filter(n => B.inInbox(s, n) && !tucked(n)), gone = preview ? S.nodes.filter(n => !B.find(s, n.id)) : [];
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true');
+  const fig = el('div', { id: 'fig' }, stack(B.shape(s)), ...(gone.length ? [el('div', { className: 'loose' }, '外す', ...gone.map(n => leaf(n, 'gone')))] : []),
+    ...(loose.length ? [el('div', { className: 'loose' }, ...loose.map(n => leaf(n)))] : []), svg);
+  box.replaceChildren(el('div', { id: 'room' }, fig));
+  // 横は必ず収める。縦は読める大きさを保ち、入りきらなければ送る
+  const w = fig.offsetWidth, h = fig.offsetHeight, z = Math.max(.5, Math.min(1.15, (box.clientWidth - 16) / w, Math.max(.78, (box.clientHeight - 84) / h)));
+  fig.style.transform = `scale(${z})`; $('room').style.cssText = `width:${w * z}px;height:${h * z}px`;
+  const o = fig.getBoundingClientRect(), at = id => {
+    const e = fig.querySelector(`[data-n="${CSS.escape(id)}"]`); if (!e) return null;
+    const r = e.getBoundingClientRect(); return { l: (r.left - o.left) / z, r: (r.right - o.left) / z, t: (r.top - o.top) / z, b: (r.bottom - o.top) / z };
+  };
+  svg.innerHTML = s.links.map(l => {
+    if (B.find(s, l.from).in !== B.find(s, l.to).in) return ''; // 枝をまたぐ順番は線にしない
+    const a = at(l.from), b = at(l.to); if (!a || !b) return '';
+    const cls = l.sure ? '' : 'guess';
+    if (a.t < b.b && b.t < a.b) { const y = (a.t + a.b) / 2, k = b.l > a.r; return `<path class="${cls}" d="M${k ? a.r : a.l} ${y}H${k ? b.l - 7 : b.r + 7}"/><path class="tip" d="M${k ? b.l : b.r} ${y}l${k ? -9 : 9} -5v10z"/>`; }
+    const x1 = (a.l + a.r) / 2, x2 = (b.l + b.r) / 2, k = Math.max(8, (a.t - b.b) / 2);
+    return `<path class="${cls}" d="M${x1} ${a.t}C${x1} ${a.t - k} ${x2} ${b.b + k} ${x2} ${b.b + 7}"/><path class="tip" d="M${x2} ${b.b}l5 9h-10z"/>`;
+  }).join('');
+  (box.querySelector('.new') ?? box.querySelector('.here'))?.scrollIntoView({ block: 'center', inline: 'center' });
 }
 const links = (s, n) => s.links.filter(l => l.to === n.id).map(l => l.from).sort().join();
 function lines() {
@@ -489,13 +512,13 @@ const submit = () => { const t = words.value; words.value = ''; grow(); speak(t)
 words.addEventListener('input', grow);
 words.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && matchMedia('(hover:hover)').matches) { e.preventDefault(); submit(); } });
 $('form').addEventListener('submit', e => { e.preventDefault(); submit(); });
-$('undo').onclick = stepBack; $('tidy').onclick = () => { if (preview) return; whole = !whole; filter = null; picked = null; render(); }; $('lost').onclick = whereWasI; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
+$('undo').onclick = stepBack; $('tidy').onclick = () => { if (preview) return; whole = !whole; picked = null; render(); }; $('lost').onclick = whereWasI; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
 $('fresh').onclick = wipe;
 function wipe() { change(s => Object.assign(s, B.empty())); picked = null; recent = []; tell('まっさらにしました。頭にあることを、順番を気にせずどうぞ。'); render(); home(); words.focus(); }
 function accept() { undo.push(JSON.stringify(S)); S = preview.state; preview = null; setTimeout(home); recent.push({ 本人: '（組み直し案を採用した）' }); save(); tell('この形にしました。', true); render(); show(S.focus); if (queue.length) pump(); }
 function refuse() { preview = null; setTimeout(home); fresh = new Set(); recent.push({ 本人: '（組み直し案を採用しなかった）' }); tell('今のままにしました。'); render(); if (queue.length) pump(); }
 addEventListener('keydown', e => { if (e.key === 'Escape') { $('menu').open = false; if (picked) { picked = null; render(); } else hush(); } if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName) && !preview) { e.preventDefault(); stepBack(); } });
-let width = 0; const ro = new ResizeObserver(() => { const w = $('board').clientWidth; if (w !== width) { width = w; home(); } else if (!preview && !dragging) show(picked ?? S.focus); }); ro.observe($('board'));
+let width = 0; const ro = new ResizeObserver(() => { const w = $('board').clientWidth; if (w !== width) { width = w; home(); if (!$('whole').hidden) renderWhole(); } else if (!preview && !dragging) show(picked ?? S.focus); }); ro.observe($('board'));
 
 async function voice() {
   const d = await window.claude.use('dictation'); if (!d) return;

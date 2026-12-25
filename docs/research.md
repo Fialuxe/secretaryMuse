@@ -22,6 +22,17 @@
 | 「確かめる→動く→確かめる」を入れ子で繰り返す | [TOTE（Botvinickの総説）](https://pmc.ncbi.nlm.nih.gov/articles/PMC2957875) | 古典的なモデル | 中身が終わったら、全体も終わりか本人に聞く |
 | 細かい手順は最初から全部は挙がらない | [計画の見積もり研究](https://dlab.sauder.ubc.ca/sjdm/journal/16/16101/jdm16101.html) | 分けて考えさせる効果は結果が割れている | 後から増える前提にする |
 
+## 全体図の形
+
+| 選んだ形 | 根拠 | 確かさ |
+|---|---|---|
+| 入れ子は囲いで描く | 囲われたものは、近さや類似に逆らってもまとまって見える（[Palmer & Rock 1994](https://link.springer.com/content/pdf/10.3758/BF03200760.pdf)） | 有力。タスク図で確かめたものではない |
+| 繰り返しは輪にせず、回ごとの段にそろえる | 人は循環も線で描きがち（[Tversky 2011](https://onlinelibrary.wiley.com/doi/full/10.1111/j.1756-8765.2010.01113.x)） | 割れている。見せられると円を好み、[円の図が向くという実験](https://link.springer.com/chapter/10.1007/978-3-642-14600-8_28)もある。修正は毎回中身が進むので線を選んだ |
+| 地図と同じ向き（下から上）、同じ規則で並べる | 場所が安定していると覚えやすい（[Data Mountain](https://www.microsoft.com/en-us/research/publication/data-mountain-using-spatial-memory-for-document-management/)） | 有力 |
+| 図にする | 階層の課題では[箇条書きの方が速かった実験](https://chisel.cs.uvic.ca/pubs/fu-ISWC2013.pdf)がある | 反対の証拠。探す速さより、ひと目で形をつかむことを優先した |
+
+個人のタスクの入れ子・順番・繰り返しを、図と一覧で直接比べたCHI論文は見つからなかった。
+
 ## 以前の説明の訂正
 
 - 「未完了のことは頭に残り続ける」（ツァイガルニク効果）は、[2025年のメタ分析](https://econpapers.repec.org/article/palpalcom/v_3a12_3ay_3a2025_3ai_3a1_3ad_3a10.1057_5fs41599-025-05000-w.htm)で記憶の優位が確認されなかったと報じられている。途中のことを再開したがる傾向は残った。

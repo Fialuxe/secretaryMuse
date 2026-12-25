@@ -214,6 +214,33 @@ export function tree(s, id = null, depth = 0) {
   return out;
 }
 
+// 「第2回修正」と「第1回修正」、「もう一度チェック」と「チェック」を同じ作業とみなす
+const sameWork = t => t.replace(/第?\s*[0-9０-９一二三四五六七八九十]+\s*(回目|回|度目|度|稿|版)?(の)?|もう一度|もう一回|再度|再び|^再/g, '').replace(/\s/g, '');
+
+// ある階の形。下の段から順に、同時に進められるものを1段にまとめる。
+// 同じ作業の並びが繰り返していれば、1回ぶんを1段にする（round が何回目か）
+export function shape(s, id = null) {
+  const kids = inside(s, id).filter(n => !inInbox(s, n)), deep = new Map();
+  const pre = n => s.links.filter(l => l.to === n.id).map(l => kids.find(k => k.id === l.from)).filter(Boolean);
+  const depth = n => { if (!deep.has(n)) deep.set(n, Math.max(0, ...pre(n).map(p => depth(p) + 1))); return deep.get(n); };
+  const rows = [];
+  for (const n of kids) (rows[depth(n)] ??= []).push(n);
+  const work = rows.map(r => r.length === 1 && !inside(s, r[0].id).length ? sameWork(r[0].title) : null);
+  const out = [];
+  for (let i = 0; i < rows.length;) {
+    let best = null;
+    for (let p = 2; p <= 4; p++) {
+      let len = p;
+      while (i + len < rows.length && work[i + len] !== null && work[i + len] === work[i + len - p]) len++;
+      if (len > p && work.slice(i, i + len).every(w => w) && new Set(work.slice(i, i + p)).size === p) { best = { p, len }; break; }
+    }
+    if (!best) { out.push({ items: rows[i++] }); continue; }
+    for (let k = 0; k < best.len; k += best.p) out.push({ round: k / best.p + 1, of: best.p, items: rows.slice(i + k, i + Math.min(k + best.p, best.len)).flat() });
+    i += best.len;
+  }
+  return out;
+}
+
 export function outline(s) {
   const word = { ready: '今できる', wait: '待ち', rest: '', open: '', check: '中身は終わった', wish: 'いつか' };
   return tree(s).map(({ node: n, depth }) => {
@@ -317,10 +344,12 @@ export const example = () => clean({
     { id: 'write', title: '書く', in: 'paper' },
     { id: 'review', title: 'チェックしてもらう', kind: 'wait', who: '先生', in: 'paper' },
     { id: 'fix', title: '第1回修正', in: 'paper' },
+    { id: 'review2', title: 'チェックしてもらう', kind: 'wait', who: '先生', in: 'paper' },
+    { id: 'fix2', title: '第2回修正', in: 'paper' },
     { id: 'slides', title: '中間発表のスライド' },
     { id: 'book', title: '図書館の本を返す', light: true },
     { id: 'trip', title: 'ひとりで海を見に行く', kind: 'wish' },
   ],
   links: [['reward', 'body'], ['consent', 'apply'], ['apply', 'approve'], ['slack', 'reply'], ['ethics', 'collect'], ['prof', 'collect', false],
-    ['collect', 'paper'], ['write', 'review'], ['review', 'fix']].map(([from, to, sure = true]) => ({ from, to, sure })),
+    ['collect', 'paper'], ['write', 'review'], ['review', 'fix'], ['fix', 'review2'], ['review2', 'fix2']].map(([from, to, sure = true]) => ({ from, to, sure })),
 });

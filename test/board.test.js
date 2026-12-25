@@ -107,3 +107,11 @@ test('壊れた入力でも落ちない', () => {
   const s = example(); assert.deepEqual(around(s, 'reward').map(n => n.id), ['goal', 'ethics', 'consent']);
   assert.equal(foreground(s).next.id, 'body');
 });
+
+test('全体の形: 同時にできるものは同じ段、繰り返しは回ごとの段', () => {
+  const s = example(), rows = id => B.shape(s, id).map(r => (r.round ? r.round + ':' : '') + names(r.items).join('+'));
+  assert.deepEqual(rows('goal'), ['倫理審査+先生に相談', 'データを集める', '卒業論文']);
+  assert.deepEqual(rows('paper'), ['書く', '1:チェックしてもらう+第1回修正', '2:チェックしてもらう+第2回修正']);
+  assert.deepEqual(rows('ethics'), ['同意書を作る', '申請する', '承認が下りる']);
+  assert.deepEqual(B.shape(empty()), []);
+});

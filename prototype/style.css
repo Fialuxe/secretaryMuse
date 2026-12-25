@@ -113,3 +113,7 @@ select{font:inherit;color:inherit;background:light-dark(#fff,#1a1d26);border:1.5
 .item.many::before{content:"";position:absolute;inset:7px -7px -7px 7px;border:2px solid var(--edge);border-left:0;border-top:0;border-radius:22px}
 #fig .leaf.loose1{border:1.5px solid var(--line)}
 #box.off{display:none}
+
+/* 押した所に生える、名前を書く箱 */
+#plant{position:absolute;left:0;top:0;z-index:6;display:grid;place-items:center;width:172px;min-height:78px;margin:0;padding:6px 8px;border-radius:22px;background:var(--bg);outline:3px solid var(--act)}
+#plant input{width:100%;text-align:center;font-size:20px;font-weight:700;border:0;outline:0;background:none;padding:0 4px;user-select:text;-webkit-user-select:text}

@@ -54,7 +54,7 @@ const ABOUT = `「頭の中」は、本人が抱えていることのつなが�
 使う時: 本人が、やることや悩みを話した時、「終わった」「返事が来た」「予定が崩れた」と言った時、「何からやればいい？」「どこまで進んだ？」と聞いた時。
 使い方: まず look_at_map で今の地図を読み、change_map で変える。違うと言われたら undo_last_change。
 - 「何からやればいい？」には can_do_now の上から1〜3件だけを伝える。並びは、3日以内に迫るもの、本人がいちばん大事と言ったもの、締切の近いもの、の順。
-- same_day に重なりがあれば、短く知らせる。undecided は、まだ決まっていない分かれ目。どちらかに決めつけない。
+- same_day の「予定が重なる」は短く知らせる。「締切が同じ日」は衝突ではないので、聞かれた時か、近づいた時だけでよい。undecided は、まだ決まっていない分かれ目。どちらかに決めつけない。
 
 守ること
 - 決めるのは本人。言っていないタスクを足さない。推測したつながりは sure を false にする。
@@ -70,9 +70,10 @@ const OP = z.object({
   when: z.string().max(40).optional().describe('link で、from がこの結果になった時だけ to に進むなら、その結果の名前（例: 続ける）'),
   result: z.string().max(40).optional().describe('分かれ目が決まった時の結果。link の when と同じ言葉'),
   by: z.string().nullable().optional().describe('締切 YYYY-MM-DD。null で消す'),
-  on: z.array(z.string()).optional().describe('その日にやる・起きる日 YYYY-MM-DD。候補が複数なら全部。空で消す'),
+  on: z.array(z.string()).optional().describe('その日にやる・起きると決まった日 YYYY-MM-DD。まだ候補なら maybe に入れる。空で消す'),
+  maybe: z.array(z.string()).optional().describe('まだ決まっていない候補。YYYY-MM-DD、幅は YYYY-MM-DD..YYYY-MM-DD、「以降」は YYYY-MM-DD.. 。空で消す。on を入れると消える'),
   top: z.boolean().optional().describe('本人が「いちばん大事」と言ったものだけ true'),
-  done: z.boolean().optional().describe('終わったら true。habit では「今日やった」'), light: z.boolean().optional(), days: z.number().optional().describe('何日前に頼んだ・始めたか'),
+  done: z.boolean().optional().describe('終わったら true。habit では「今日やった」'), light: z.boolean().optional(), days: z.number().optional().describe('何日前から待っているか・始めたか。書かなければ、直しても日数は変わらない'),
   deep: z.boolean().optional().describe('remove で、中身ごとやめるなら true'),
 });
 function mcp(env, origin) {
@@ -130,7 +131,7 @@ async function api(request, env, path) {
   let body; try { body = JSON.parse(text); } catch { return json({ message: 'JSONではありません' }, 400); }
   if (to === 'POST /api/change') return json(await s.change(body));
   // 開いたままの古い画面は、日付や習慣を知らずに消してしまうので受け取らない。項目を増やしたら form も上げる
-  if (body?.form !== 3) return json({ message: '画面が古くなっています。開き直してください' }, 426);
+  if (body?.form !== 4) return json({ message: '画面が古くなっています。開き直してください' }, 426);
   if (!body?.state || typeof body.state !== 'object') return json({ message: 'state がありません' }, 400);
   const r = await s.put(body.base ?? null, body.state); return json(r, r.clash ? 409 : 200);
 }

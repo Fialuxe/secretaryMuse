@@ -9,7 +9,7 @@ const LS = 'atama-board-v1';
 
 let S = B.example(), preview = null, fresh = new Set(), picked = null, joining = false;
 let sample = null, db = null, ready = false, busy = false, queue = [], recent = [], undo = [];
-let cam = { x: 0, y: 0, z: 1 }, line = null, dragging = false, failed = '', whole = false, trayOpen = false;
+let cam = { x: 0, y: 0, z: 1 }, line = null, dragging = false, planting = null, failed = '', whole = false, trayOpen = false;
 
 /* ---------- 保存 ---------- */
 let timer = 0, saving = false, dirty = false;
@@ -61,7 +61,7 @@ async function load() {
       }
       ready = true; note('');
       db.doc('boards/main').onSnapshot(d => {
-        if (!d.exists || dirty || dragging || preview || busy) return false;
+        if (!d.exists || dirty || dragging || planting || preview || busy) return false;
         const next = d.data();
         if (next.rev !== S.rev) { receive(next); render(); }
       }, () => {});
@@ -74,8 +74,9 @@ async function load() {
 
 /* ---------- 変更 ---------- */
 function change(fn) {
+  const was = structuredClone(S);
   undo.push(JSON.stringify(S)); if (undo.length > 40) undo.shift();
-  fn(S); B.place(S); fresh = new Set(); save(); render();
+  fn(S); B.begin(was, S); B.place(S); fresh = new Set(); save(); render();
 }
 function stepBack() {
   if (!undo.length) return;
@@ -141,8 +142,8 @@ function sweep(ids) {
 }
 function nudge(id) {
   const n = B.find(S, id); if (!n) return;
-  const d = B.idleDays(n); reveal(id);
-  ask(`「${n.title}」は${d}日動いていません。何が引っかかっていそうですか？`, [
+  const d = B.waitDays(n); reveal(id);
+  ask(`「${n.title}」は${d}日待っています。何が引っかかっていそうですか？`, [
     act_('返事が来た', () => { finish(id); if (line && !B.options(S, n).length) line.reply += '思っていた返事と違ったら、そのまま話してください。'; renderSay(); }),
     ...(sample ? [act_('確認の文面を作る', () => draft(id))] : []),
     act_('まだ待つ', () => { change(s => { B.find(s, id).touched = Date.now(); }); tell('わかりました。預かっておきます。'); })]);
@@ -151,8 +152,8 @@ async function draft(id) {
   const n = B.find(S, id); tell('文面を考えています');
   const mine = line;
   try {
-    const { text } = await limit(sample(draftPrompt(n, B.idleDays(n))), 60000);
-    if (line === mine) ask('このまま送らず、直してから使ってください。', [act_('写す', () => copy(text.trim())), act_('送った', () => { change(s => { B.find(s, id).touched = Date.now(); }); tell('では、返事を待つところから数え直します。'); })], text.trim());
+    const { text } = await limit(sample(draftPrompt(n, B.waitDays(n))), 60000);
+    if (line === mine) ask('このまま送らず、直してから使ってください。', [act_('写す', () => copy(text.trim())), act_('送った', () => { change(s => { Object.assign(B.find(s, id), { touched: Date.now(), since: Date.now() }); }); tell('では、返事を待つところから数え直します。'); })], text.trim());
   } catch { if (line === mine) tell('文面を作れませんでした。少し後でもう一度どうぞ。'); }
 }
 async function copy(t) {
@@ -288,8 +289,9 @@ function state_(s, n, st) {
   if (st === 'habit') return n.did === B.today() ? '今日はやった' : '続けること';
   if (st === 'wish') return 'いつか';
   if (st === 'check') return '中身は終わった';
-  if (st === 'wait') { const d = B.idleDays(n); return (n.who ? n.who + '待ち' : '待ち') + (d ? ` ${d}日` : ''); }
+  if (st === 'wait') { const d = B.waitDays(n); return (n.who ? n.who + '待ち' : '待ち') + (d ? ` ${d}日` : ''); }
   // 枝をまたいで待っているときは、線ではなく言葉で出す
+  if (st === 'rest' && B.either(s, n)) return 'どちらかのあと';
   if (st === 'rest' && which(s, n)) return which(s, n);
   if (st === 'rest') { const b = B.blockers(s, n).find(m => m.in !== n.in || !B.inside(s, s.at).includes(m)); if (b) return `「${b.title}」待ち`; }
   const kids = B.inside(s, n.id).filter(k => !B.isClosed(s, k)).length;
@@ -358,7 +360,7 @@ function drawWhole(tight) {
   const word = n => {
     if (B.inInbox(s, n)) return [B.when(n), !B.ends(n) && state_(s, n, n.kind)].filter(Boolean).join('・');
     const st = B.status(s, n), far = st === 'rest' && s.links.find(l => l.to === n.id && B.find(s, l.from).in !== n.in && !B.isClosed(s, B.find(s, l.from)));
-    return [here(n) && 'いまここ', n.top && !B.isClosed(s, n) && 'いちばん大事', !B.isClosed(s, n) && B.when(n), st === 'ready' ? '今できる' : far ? `「${B.find(s, far.from).title}」待ち` : ['wait', 'check', 'wish', 'habit', 'off'].includes(st) || (st === 'done' && n.result) ? state_(s, n, st) : st === 'rest' ? which(s, n) : ''].filter(Boolean).join('・');
+    return [here(n) && 'いまここ', n.top && !B.isClosed(s, n) && 'いちばん大事', !B.isClosed(s, n) && B.when(n), st === 'ready' ? '今できる' : far ? `「${B.find(s, far.from).title}」待ち` : ['wait', 'check', 'wish', 'habit', 'off'].includes(st) || (st === 'done' && n.result) ? state_(s, n, st) : st === 'rest' ? (B.either(s, n) ? 'どちらかのあと' : which(s, n)) : ''].filter(Boolean).join('・');
   };
   const mark = (e, n) => { e.dataset.n = n.id; e.classList.toggle('new', changed(n)); e.classList.toggle('here', here(n)); return e; };
   const leaf = (n, cls = '', say = word(n), act = () => go(n)) => mark(el('button', { className: `leaf ${B.inInbox(s, n) && !n.done ? 'loose1' : B.status(s, n)} ${cls}`, onclick: act }, el('b', { textContent: n.title }), ...(say ? [el('i', { textContent: say })] : [])), n);
@@ -453,7 +455,7 @@ function renderSheet() {
     el('details', { open: more, ontoggle: e => { more = e.target.open; } }, el('summary', { textContent: 'つながりと種類' }),
       el('div', { className: 'row' }, kind, ...(n.in ? [act('ひとつ外に出す', () => { picked = null; putIn(n.id, B.find(S, n.in).in); })] : []),
         act('消す', () => { const t = n.title, k = B.below(S, n.id).length; picked = null; change(s => B.removeNode(s, n.id, true)); tell(`「${t}」${k ? `と中の${k}つ` : ''}を消しました。`, true); })),
-      ...(B.ends(n) ? [el('div', { className: 'row' }, date('締切', n.by, v => { me().by = v; }), ...(n.on.length > 1 ? [`候補 ${n.on.map(B.md).join('、')}`] : []), date(n.on.length > 1 ? '決まった日' : 'やる日', n.on.length === 1 ? n.on[0] : '', v => { me().on = v ? [v] : []; }),
+      ...(B.ends(n) ? [el('div', { className: 'row' }, date('締切', n.by, v => { me().by = v; }), ...(n.maybe.length || n.on.length > 1 ? [el('span', { textContent: B.when({ ...n, by: '' }) })] : []), date(n.maybe.length ? '決まった日' : 'やる日', n.on.length === 1 ? n.on[0] : '', v => { Object.assign(me(), { on: v ? [v] : [], ...(v ? { maybe: [] } : {}) }); }),
         act(n.top ? 'いちばん大事を外す' : 'いちばん大事', () => change(() => { me().top = !n.top; })))] : []),
       el('ul', {}, ...near)));
 }
@@ -499,7 +501,7 @@ function tap(id) {
   picked = picked === id ? null : id; joining = false; render(); if (picked) show(id);
 }
 function down(e) {
-  if (e.button || e.target.closest('#whole,#say')) return;
+  if (e.button || e.target.closest('#whole,#say,#plant')) return;
   const box = $('board'), piece = e.target.closest('.item');
   pts.set(e.pointerId, [e.clientX, e.clientY]); box.setPointerCapture(e.pointerId);
   if (pts.size === 2) { if (act?.piece) render(); act = { pinch: true }; return; }
@@ -531,12 +533,49 @@ function up(e) {
   dragging = false;
   if (a.pinch) return;
   if (e.type === 'pointercancel') return render();
+  if (!a.moved && !a.n && !preview && !joining && twice(e)) return plant(e.clientX, e.clientY);
   if (!a.moved) { if (a.n) tap(a.n.id); else if (picked) { picked = null; render(); } else hush(); return; }
   if (!a.n) return;
   // 重ねたらつながる。それ以外は置いた場所に残る
   if (a.over) { return meet(a.n.id, a.over.dataset.id); }
   change(s => { Object.assign(B.find(s, a.n.id), { x: a.x, y: a.y }); });
 }
+// 空いている所を2回続けて押すと、そこに考えが生える。名前を書かずに離れたら、何も残らない
+let lastTap = null;
+function twice(e) {
+  const p = lastTap, t = performance.now(), hit = p && t - p.t < 400 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 32;
+  lastTap = hit ? null : { t, x: e.clientX, y: e.clientY };
+  return hit;
+}
+function plant(cx, cy) {
+  planting?.end(true);
+  const r = $('board').getBoundingClientRect(), x = (cx - r.left - cam.x) / cam.z - B.W / 2, y = (cy - r.top - cam.y) / cam.z - B.H / 2, level = S.at, back = { ...cam };
+  const name = el('input', { type: 'text', maxLength: 80, enterKeyHint: 'done', autocomplete: 'off' }), box = el('form', { id: 'plant' }, name);
+  name.setAttribute('aria-label', 'ここに置く考えの名前'); box.style.transform = `translate(${x}px,${y}px)`;
+  const end = keep => {
+    if (planting !== me) return; planting = null;
+    const title = name.value.trim(); box.remove(); $('board').scrollTo(0, 0); cam = back; look();
+    if (!keep || !title) return;
+    const q = B.applyOps(S, { ops: [{ op: 'add', title, in: B.find(S, level) ? level : null }] }), id = q.changed[0];
+    change(s => { Object.assign(s, { nodes: q.state.nodes }); Object.assign(B.find(s, id), { x, y }); });
+    fresh = new Set([id]); render(); tell(`「${B.find(S, id).title}」を置きました。`, true);
+  };
+  const me = planting = { end, box };
+  box.addEventListener('submit', e => { e.preventDefault(); end(true); });
+  name.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); end(false); } });
+  name.addEventListener('blur', () => end(true));
+  picked = null; hush(); render(); $('world').append(box); name.focus({ preventScroll: true }); seeBox();
+}
+// キーボードが出て画面が縮んでも、書いている箱を隠さない
+function seeBox() {
+  if (!planting) return;
+  $('board').scrollTo(0, 0);
+  const r = $('board').getBoundingClientRect(), b = planting.box.getBoundingClientRect(), low = Math.min(r.bottom, visualViewport?.height ?? innerHeight) - 12;
+  cam.y += b.bottom > low ? low - b.bottom : b.top < r.top + 8 ? r.top + 8 - b.top : 0;
+  cam.x += b.right > r.right - 8 ? r.right - 8 - b.right : b.left < r.left + 8 ? r.left + 8 - b.left : 0;
+  look();
+}
+visualViewport?.addEventListener('resize', seeBox);
 $('board').addEventListener('pointerdown', down);
 $('board').addEventListener('pointermove', move);
 for (const t of ['pointerup', 'pointercancel']) $('board').addEventListener(t, up);
@@ -578,7 +617,7 @@ function wipe() { change(s => Object.assign(s, B.empty(), { seen: Date.now() }))
 function accept() { undo.push(JSON.stringify(S)); S = preview.state; preview = null; setTimeout(home); recent.push({ 本人: '（組み直し案を採用した）' }); save(); tell('この形にしました。', true); render(); show(S.focus); if (queue.length) pump(); }
 function refuse() { preview = null; setTimeout(home); fresh = new Set(); recent.push({ 本人: '（組み直し案を採用しなかった）' }); tell('今のままにしました。'); render(); if (queue.length) pump(); }
 addEventListener('keydown', e => { if (e.key === 'Escape') { $('menu').open = false; if (picked) { picked = null; render(); } else hush(); } if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName) && !preview) { e.preventDefault(); stepBack(); } });
-let width = 0; const ro = new ResizeObserver(() => { const w = $('board').clientWidth; if (w !== width) { width = w; home(); if (!$('whole').hidden) renderWhole(); } else if (!preview && !dragging) show(picked ?? S.focus); }); ro.observe($('board'));
+let width = 0; const ro = new ResizeObserver(() => { const w = $('board').clientWidth; if (planting) { width = w; return seeBox(); } if (w !== width) { width = w; home(); if (!$('whole').hidden) renderWhole(); } else if (!preview && !dragging) show(picked ?? S.focus); }); ro.observe($('board'));
 
 async function voice() {
   const d = await window.claude.use('dictation'); if (!d) return;

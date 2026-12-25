@@ -22,6 +22,10 @@ const day = v => (typeof v === 'string' && /^\d{4}-\d\d-\d\d$/.test(v) && !Numbe
 const days_ = v => uniq((Array.isArray(v) ? v : [v]).map(day)).filter(Boolean).sort().slice(0, 10);
 export const today = (now = Date.now()) => new Date(now + 9 * 36e5).toISOString().slice(0, 10);
 export const daysTo = (d, now = Date.now()) => Math.round((Date.parse(d) - Date.parse(today(now))) / DAY);
+// 候補は幅でも持てる: '2027-01-05'（その日）、'2027-01-05..2027-01-08'、'2027-01-05..'（以降）、'..2027-01-08'（まで）
+const span = v => { const [a, b = a] = String(v ?? '').split('..'); return { a: day(a), b: day(b), ok: (a === '' || !!day(a)) && (b === '' || !!day(b)) && !!(day(a) || day(b)) && !(day(a) && day(b) && a > b) }; };
+const spans = v => uniq((Array.isArray(v) ? v : [v]).filter(x => span(x).ok)).sort((x, y) => (span(x).a < span(y).a ? -1 : 1)).slice(0, 10);
+const spanText = v => { const { a, b } = span(v); return !b ? `${md(a)}以降` : !a ? `${md(b)}まで` : a === b ? md(a) : `${md(a)}〜${md(b)}`; };
 export const md = d => `${+d.slice(5, 7)}/${+d.slice(8)}`;
 export const find = (s, id) => s.nodes.find(n => n.id === id);
 export const inside = (s, id) => s.nodes.filter(n => n.in === id);
@@ -132,7 +136,7 @@ export function clean(raw) {
     seen.add(id); if (r.in) want.set(id, r.in);
     s.nodes.push({
       id, title, kind: KINDS.includes(r.kind) ? r.kind : 'task', who: text(r.who, 40), in: null, via: r.via ? text(r.via, 40) : null,
-      done: !!r.done && r.kind !== 'habit', result: text(r.result, 40), did: day(r.did), by: day(r.by), on: days_(r.on), top: !!r.top, light: !!r.light, said: text(r.said, 120), x: num(r.x), y: num(r.y), touched: num(r.touched) ?? Date.now(),
+      done: !!r.done && r.kind !== 'habit', result: text(r.result, 40), did: day(r.did), by: day(r.by), ...(r.maybe === undefined && days_(r.on).length > 1 ? { on: [], maybe: days_(r.on) } : { on: days_(r.on), maybe: spans(r.maybe ?? []) }), top: !!r.top, light: !!r.light, said: text(r.said, 120), x: num(r.x), y: num(r.y), touched: num(r.touched) ?? Date.now(), since: num(r.since) ?? num(r.touched) ?? Date.now(),
     });
   }
   for (const n of s.nodes) {
@@ -158,11 +162,31 @@ export const isDone = (s, n) => n.done || around(s, n.id).some(p => p.done);
 // 分かれ目で選べる道。まだ決まっていないか、決まった方か、通らなかった方か
 export const options = (s, n) => uniq(s.links.filter(l => l.from === n.id && l.when).map(l => l.when));
 const passed = (s, l) => { const a = find(s, l.from); return !!l.when && a.done && !!a.result && a.result !== l.when; };
-// 通らなかった道。その先も、ほかから来る道が無ければ通らない
+// その矢印が、どの分かれ目のどの道を通って来たか
+function route(s, l, seen = new Set()) {
+  const out = new Map(), add = (k, w) => out.set(k, new Set([...(out.get(k) ?? []), w]));
+  if (l.when) add(l.from, l.when);
+  if (seen.has(l)) return out; seen.add(l);
+  const up = new Set([l.from, ...around(s, l.from).map(n => n.id)]);
+  for (const k of s.links) if (up.has(k.to)) for (const [d, ws] of route(s, k, seen)) for (const w of ws) add(d, w);
+  return out;
+}
+const apart = (a, b) => [...a].some(([d, ws]) => b.has(d) && ![...ws].some(w => b.get(d).has(w)));
+// 手前にあるもの。同時には通らない道どうしは、まとめて「どちらか」になる
+export function before(s, n) {
+  const groups = [], some = s.links.some(l => l.when);
+  for (const l of s.links) if (l.to === n.id) {
+    const r = some ? route(s, l) : new Map(), g = some && groups.find(g => g.every(x => apart(x.r, r)));
+    if (g) g.push({ l, r }); else groups.push([{ l, r }]);
+  }
+  return groups.map(g => g.map(x => x.l));
+}
+// 通らなかった道。手前のどれかが、選べる道を全部失ったら通らない。ほかの道から来られるなら通る
 export function isOff(s, n) {
   if (!s.links.some(l => l.when) || isDone(s, n)) return false;
-  const up = find(s, n.in), into = s.links.filter(l => l.to === n.id);
-  return (!!up && isOff(s, up)) || into.some(l => passed(s, l)) || (into.length > 0 && into.every(l => isOff(s, find(s, l.from))));
+  const up = find(s, n.in); if (up && isOff(s, up)) return true;
+  const gone = l => passed(s, l) || isOff(s, find(s, l.from)), all = before(s, n);
+  return all.some(g => g.every(gone) && g.some(l => passed(s, l))) || (all.length > 0 && all.every(g => g.every(gone)));
 }
 // もう考えなくていい
 export const isClosed = (s, n) => isDone(s, n) || isOff(s, n);
@@ -174,8 +198,8 @@ export const blockers = (s, n) => {
     return a.kind !== 'habit' && (!isClosed(s, a) || (!!l.when && a.done && !a.result)); // 終わっても、どちらになったか分からなければ進めない
   }).map(l => find(s, l.from)));
 };
-// その日にやると決まっていて、まだその日でない。候補がいくつもあるうちは、決めることが今できる
-export const later_ = (n, now = Date.now()) => n.kind === 'task' && n.on.length === 1 && n.on[0] > today(now);
+// その日にやると決まっていて、まだその日でない。候補（maybe）は決まった日ではないので、休みにしない
+export const later_ = (n, now = Date.now()) => n.kind === 'task' && n.on.length > 0 && n.on[0] > today(now);
 // done 終わった / off 通らなかった道 / habit 習慣 / wish いつか / rest まだ考えなくていい / open 中に続きがある / check 中身が全部終わった / wait 相手待ち / ready 今できる
 export function status(s, n, now = Date.now()) {
   if (isDone(s, n)) return 'done';
@@ -199,7 +223,7 @@ export function due(s, n, now = Date.now()) {
   const see = m => {
     if (!m || seen.has(m.id) || isClosed(s, m) || !ends(m)) return;
     seen.add(m.id);
-    const own = [m.by, m.on.find(d => d >= today(now)) ?? m.on.at(-1)].filter(Boolean).sort()[0];
+    const own = [m.by, m.on.find(d => d >= today(now)) ?? m.on.at(-1), ...m.maybe.map(v => span(v).a || span(v).b).filter(d => d >= today(now))].filter(Boolean).sort()[0];
     if (own && (!best || own < best.date)) best = { date: own, left: daysTo(own, now), node: m };
     for (const l of s.links) if (l.from === m.id) { const to = find(s, l.to); see(to); if (!isClosed(s, to)) below(s, to.id).forEach(see); }
     see(find(s, m.in));
@@ -213,18 +237,29 @@ export function sooner(s, a, b, now = Date.now()) {
   const key = n => { const d = due(s, n, now), left = d?.left ?? 1e6; return [left <= 3 ? 0 : isTop(s, n) ? 1 : d ? 2 : 3, left]; };
   const [x, y] = [key(a), key(b)]; return x[0] - y[0] || x[1] - y[1];
 }
-export const dated = (s, now = Date.now()) => s.nodes.filter(n => ends(n) && !isClosed(s, n)).flatMap(n => [...(n.by ? [[n.by, 'まで']] : []), ...n.on.filter(d => n.on.length === 1 || d >= today(now)).map(d => [d, n.on.length > 1 ? '候補' : '当日'])]
-  .map(([date, how]) => ({ date, how, left: daysTo(date, now), node: n }))).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-// 同じ日に重なっているもの。包むものと中身は、重なりに数えない
+export const dated = (s, now = Date.now()) => s.nodes.filter(n => ends(n) && !isClosed(s, n)).flatMap(n => [
+  ...(n.by ? [{ date: n.by, how: '締切', text: `${md(n.by)}まで` }] : []), ...n.on.map(d => ({ date: d, how: '当日', text: md(d) })),
+  ...n.maybe.map(v => [v, span(v)]).filter(([, r]) => !r.b || r.b >= today(now)).map(([v, r]) => ({ date: [r.a || today(now), today(now)].sort()[1], how: '候補', text: spanText(v), wide: r.a !== r.b })),
+].map(d => ({ ...d, left: daysTo(d.date, now), node: n }))).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+// 同じ日に重なっているもの。その日を使う予定どうしと、ただ期限が同じだけのものは分ける。
+// 幅のある候補は、ほかの日も選べるので数えない。包むものと中身も、重なりに数えない
 export function clashes(s, now = Date.now()) {
-  const all = dated(s, now).filter(d => d.left >= 0);
+  const all = dated(s, now).filter(d => d.left >= 0 && !d.wide);
   return uniq(all.map(d => d.date)).map(date => {
     const on = all.filter(d => d.date === date);
-    return { date, items: on.filter(d => !on.some(e => e !== d && (e.node === d.node ? on.indexOf(e) < on.indexOf(d) : around(s, e.node.id).includes(d.node)))) };
+    const items = on.filter(d => !on.some(e => e !== d && (e.node === d.node ? on.indexOf(e) < on.indexOf(d) : around(s, e.node.id).includes(d.node))));
+    const busy = items.filter(d => d.how !== '締切').length;
+    return { date, kind: busy > 1 ? '予定が重なる' : busy ? '予定の日に締切もある' : '締切が同じ日', items };
   }).filter(c => c.items.length > 1);
 }
 export const inInbox = (s, n) => n.in === null && n.x === null && !inside(s, n.id).length && !s.links.some(l => l.from === n.id || l.to === n.id);
+// touched は本人が最後に触れた時、since は今の状態が始まった時。名前や日付を直しても、待った日数は変わらない
 export const idleDays = (n, now = Date.now()) => Math.max(0, Math.floor((now - n.touched) / DAY));
+export const waitDays = (n, now = Date.now()) => Math.max(0, Math.floor((now - n.since) / DAY));
+// 手前が片づいて相手の番になったら、そこから数え始める
+export function begin(old, s, now = Date.now(), told = new Set()) {
+  for (const n of s.nodes) { const o = find(old, n.id); if (n.kind === 'wait' && o && !told.has(n.id) && status(old, o, now) === 'rest' && status(s, n, now) === 'wait') n.since = now; }
+}
 
 // 話してきた道
 export function trail(s) {
@@ -313,21 +348,30 @@ export function shape(s, id = null) {
 }
 
 // 日付を短い言葉にする
-export const when = n => [n.by && `${md(n.by)}まで`, n.on.length && n.on.map(md).join('か')].filter(Boolean).join('・');
+export const when = n => [n.by && `${md(n.by)}まで`, n.on.map(md).join('・'), n.maybe.length && `候補 ${n.maybe.map(spanText).join('か')}`].filter(Boolean).join('・');
+// 何のあとに進めるかを言葉にする。道が決まった後は、選ばれた道だけを言う
+export function after(s, n) {
+  const name = l => `「${find(s, l.from).title}」`, groups = before(s, n).map(g => { const left = g.filter(l => !passed(s, l) && !isOff(s, find(s, l.from))); return left.length ? left : g; });
+  const plain = groups.filter(g => g.length === 1 && !g[0].when).map(g => name(g[0]));
+  return [...groups.filter(g => g.length === 1 && g[0].when).map(([l]) => `${name(l)}が「${l.when}」なら`),
+    ...groups.filter(g => g.length > 1).map(g => (g.some(l => l.when) ? g.map(l => (l.when ? `${name(l)}が「${l.when}」になる` : `${name(l)}が終わる`)).join('か、') + 'と進める' : `${g.map(name).join('か')}の、どちらかのあと`)),
+    plain.length && `${plain.join('')}のあと`].filter(Boolean).join('・');
+}
+// 手前の道がまだ決まっておらず、どちらか片方だけを待っているか
+export const either = (s, n) => before(s, n).some(g => g.filter(l => !passed(s, l) && !isOff(s, find(s, l.from))).length > 1);
 export function outline(s, now = Date.now()) {
   const word = { ready: '今できる', wait: '待ち', check: '中身は終わった', wish: 'いつか', off: '通らなかった道', habit: '習慣' };
   return tree(s).map(({ node: n, depth }) => {
-    const st = status(s, n, now), pre = s.links.filter(l => l.to === n.id), plain = pre.filter(l => !l.when).map(l => find(s, l.from).title);
-    const more = [n.top && 'いちばん大事', when(n), n.who, word[st], st === 'habit' && n.did === today(now) && '今日はやった', inInbox(s, n) && 'つなぐ前', n.done && n.result && `結果は「${n.result}」`,
-      ...pre.filter(l => l.when).map(l => `「${find(s, l.from).title}」が「${l.when}」なら`), plain.length && `「${plain.join('」「')}」のあと`].filter(Boolean).join('・');
+    const st = status(s, n, now);
+    const more = [n.top && 'いちばん大事', when(n), n.who, word[st], st === 'habit' && n.did === today(now) && '今日はやった', inInbox(s, n) && 'つなぐ前', n.done && n.result && `結果は「${n.result}」`, after(s, n)].filter(Boolean).join('・');
     return `${'  '.repeat(depth)}- [${st === 'done' ? 'x' : st === 'off' ? '-' : ' '}] ${n.title}${more ? `（${more}）` : ''}`;
   }).join('\n');
 }
 
 /* ---------- 地図の中身と、見ている状態を分ける ---------- */
 // 本人が見る場所を変えたり、並べ直したりしても、中身は変わっていない
-export const facts = n => JSON.stringify([n.title, n.in, n.kind, n.who, n.done, n.result, n.did, n.by, n.on, n.top, n.light]);
-export const content = s => ({ nodes: Object.fromEntries(s.nodes.map(n => [n.id, [n.title, facts(n), n.touched, inInbox(s, n)]])), links: s.links.map(l => [l.from, l.to, l.sure, l.when ?? ''].join()).sort() });
+export const facts = n => JSON.stringify([n.title, n.in, n.kind, n.who, n.done, n.result, n.did, n.by, n.on, n.maybe, n.top, n.light]);
+export const content = s => ({ nodes: Object.fromEntries(s.nodes.map(n => [n.id, [n.title, facts(n), n.touched, n.since, inInbox(s, n)]])), links: s.links.map(l => [l.from, l.to, l.sure, l.when ?? ''].join()).sort() });
 export function differs(a, b) {
   const ids = uniq([...Object.keys(a.nodes), ...Object.keys(b.nodes)]).filter(i => JSON.stringify(a.nodes[i]) !== JSON.stringify(b.nodes[i]));
   const moved = [...a.links.filter(l => !b.links.includes(l)), ...b.links.filter(l => !a.links.includes(l))].flatMap(l => l.split(',').slice(0, 2));
@@ -377,16 +421,21 @@ export function applyOps(state, answer, now = Date.now()) {
       const given = [o[k]].flat().filter(v => v !== null && v !== undefined && v !== ''), got = days_(given);
       if (got.length < uniq(given).length || (k === 'by' && got.length > 1)) wrong.push(`「${n.title}」の ${k} は YYYY-MM-DD の実在する日付にする`); else n[k] = k === 'by' ? got[0] ?? '' : got;
     }
+    if ('maybe' in o) {
+      const given = [o.maybe].flat().filter(v => v !== null && v !== undefined && v !== '');
+      if (given.some(v => !span(v).ok)) wrong.push(`「${n.title}」の maybe は YYYY-MM-DD か、幅なら YYYY-MM-DD..YYYY-MM-DD（以降は YYYY-MM-DD..）にする`); else n.maybe = spans(given);
+    } else if (n.on.length && 'on' in o) n.maybe = []; // 日が決まったら、候補は役目を終える
     if (typeof o.top === 'boolean') n.top = o.top;
     if (typeof o.done === 'boolean') { if (n.kind === 'habit') n.did = o.done ? today(now) : ''; else { n.done = o.done; if (!n.done) n.result = ''; } }
     if (text(o.result, 40) && n.kind !== 'habit') Object.assign(n, { result: text(o.result, 40), done: true });
     if (n.kind === 'habit') Object.assign(n, { done: false, result: '' });
   };
-  const adds = [], since = o => now - Math.min(365, Math.max(0, num(o.days) ?? 0)) * DAY; // 「先週頼んだ」なら、待ちはそこから数える
+  const adds = [], told = new Set(), since = o => now - Math.min(365, Math.max(0, num(o.days) ?? 0)) * DAY; // 「先週頼んだ」なら、待ちはそこから数える
   each('add', o => {
     const title = text(o.title, 80); if (!title) return;
     const n = { id: newId(), title, kind: KINDS.includes(o.kind) ? o.kind : 'task', who: text(o.who, 40), in: null, via: null,
-      done: false, result: '', did: '', by: '', on: [], top: false, light: !!o.light, said: '', x: null, y: null, touched: since(o) };
+      done: false, result: '', did: '', by: '', on: [], maybe: [], top: false, light: !!o.light, said: '', x: null, y: null, touched: since(o), since: since(o) };
+    if ('days' in o) told.add(n.id);
     fill(n, o);
     if (o.id) ids.set(o.id, n.id);
     s.nodes.push(n); changed.add(n.id); adds.push([n, o]);
@@ -409,12 +458,15 @@ export function applyOps(state, answer, now = Date.now()) {
   each('update', o => {
     const n = find(s, id(o.id)); if (!n) return;
     if (text(o.title, 80)) n.title = text(o.title, 80);
+    const was = [n.kind, n.done].join();
     if (KINDS.includes(o.kind)) n.kind = o.kind;
     if (typeof o.who === 'string') n.who = text(o.who, 40);
     if (typeof o.light === 'boolean') n.light = o.light;
     fill(n, o); reopen(s, n.id);
     n.touched = since(o); changed.add(n.id);
+    if ('days' in o) { n.since = since(o); told.add(n.id); } else if (was !== [n.kind, n.done].join()) n.since = now;
   });
+  begin(state, s, now, told);
   // 分かれ目は、どちらになったかが分からないと先へ進めない
   for (const x of changed) { const n = find(s, x), o = n?.done ? options(s, n) : []; if (o.length && !o.includes(n.result)) wrong.push(`「${n.title}」の result は ${o.map(t => `「${t}」`).join('か')}。分からなければ本人に聞く`); }
   if (id(answer?.focus)) s.focus = id(answer.focus);

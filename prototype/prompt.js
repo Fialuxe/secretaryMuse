@@ -1,4 +1,4 @@
-import { status, idleDays, today, around, find, trail } from './board.js';
+import { status, idleDays, waitDays, today, around, find, trail } from './board.js';
 
 // 地図の書き方。画面の中のAIにも、外からつなぐミューズにも同じものを渡す
 export const MAP_RULES = `地図の決まり。次の2つを混ぜないこと
@@ -13,12 +13,12 @@ export const MAP_RULES = `地図の決まり。次の2つを混ぜないこと
 項目
 - kind: まず、いつか終わるものかを考える。終わるもの: task=自分がやること / wait=相手の返事や承認など自分では進められないこと。終わらないもの: wish=「いつかやりたい」こと。本人が動き出すまで link しない / habit=毎日の運動のように繰り返し続けること。
 - habit は done=true で「今日やった」になり、明日また戻る。続けるのをやめたら remove。
-- by: 締切（YYYY-MM-DD）。on: その日にやる・起きる日。日程が決まっていなければ候補を全部並べる。どちらも本人が言った時だけ。日付は題に書かない。年を言わなければ、今日から見て次に来るその日。
+- by: 締切（YYYY-MM-DD）。on: その日にやる・起きると決まった日。maybe: まだ決まっていない候補。幅は "2027-01-05..2027-01-08"、「1/5以降」は "2027-01-05.."。候補が1つでも、決まっていなければ maybe。決まったら on に入れれば maybe は消える。どれも本人が言った時だけ。日付は題に書かない。年を言わなければ、今日から見て次に来るその日。
 - top: 本人が「いちばん大事」「最優先」と言ったものだけ true。包むものに付ければ中身にも効く。あなたの判断では付けない。
-- 道が分かれる時（「続けるなら A、抜けるなら B」）は、分かれ目を1つの考えにし、そこから A と B へ when 付きで link する。when は結果の短い名前（「続ける」「抜ける」）。決まったら分かれ目に result を入れる（when と同じ言葉）。通らなかった道は消さなくてよい。どちらにもなる前に、片方を選んで書かない。
+- 道が分かれる時（「続けるなら A、抜けるなら B」）は、分かれ目を1つの考えにし、そこから A と B へ when 付きで link する。when は結果の短い名前（「続ける」「抜ける」）。決まったら分かれ目に result を入れる（when と同じ言葉）。通らなかった道は消さなくてよい。分かれた道がまた合流する時は、両方の道の終わりから合流先へ link する。選ばれた方だけを待つ。どちらにもなる前に、片方を選んで書かない。
 - light: 数分で済むと言われたか、短い連絡のように明らかに軽いものだけ true。
 - 「Xさんに送って、返事が来たらYをやる」は task「Xさんに送る」→ wait「Xさんの返事」→ task「Y」の3つを同じ in に。
-- days: もう何日か前に頼んだ・始めたと言われたら、その日数。「先週頼んだ」なら 7。言われなければ省く。
+- days: 待ち始めてからの日数。もう何日か前に頼んだ・始めたと言われたら、その日数。「先週頼んだ」なら 7。言われなければ省く。
 - sure: 本人が順番を口にしたら true、あなたの推測なら false。
 - via: その話題がどの考えの話から出てきたか。
 - focus: 話し終えた時点で本人の頭がある考え。包むものではなく、いちばん内側のもの。「つなぐ前」の考えには置けない。later: 今の話で新しく、話しかけのまま残った考えのid。later_done: 話しかけだったが片づいた考えのid。前からある分は書かなくても残る。
@@ -43,11 +43,11 @@ ${MAP_RULES}
 
 JSONだけを返す:
 {"reply":"...","propose":false,"focus":"id","later":["id"],"later_done":["id"],"ops":[
-{"op":"add","id":"new1","title":"...","kind":"task","who":"","light":false,"done":false,"by":"2027-01-10","on":["2026-12-28"],"top":false,"days":0,"in":"id","via":"id"},
+{"op":"add","id":"new1","title":"...","kind":"task","who":"","light":false,"done":false,"by":"2027-01-10","on":["2026-12-28"],"maybe":[],"top":false,"days":0,"in":"id","via":"id"},
 {"op":"move","id":"id","in":"id"},
 {"op":"link","from":"id","to":"id","sure":true,"when":""},
 {"op":"unlink","from":"id","to":"id"},
-{"op":"update","id":"id","title":"...","kind":"wait","who":"...","done":true,"result":"","by":"","on":[],"top":false},
+{"op":"update","id":"id","title":"...","kind":"wait","who":"...","done":true,"result":"","by":"","on":[],"maybe":[],"top":false},
 {"op":"remove","id":"id","deep":false}]}
 - remove の deep: それ自体をやめるなら true（中身も要らなくなる）。包みだけ外して中身は続けるなら false。
 move の in を null にすると一番外に出る。変えない項目は update に書かない。変更がなければ ops は []。`;
@@ -59,8 +59,8 @@ export const draftPrompt = (n, days) => `「${n.title}」について${n.who || 
 export function buildPrompt(s, words, recent) {
   const board = {
     nodes: s.nodes.map(n => ({ id: n.id, title: n.title, in: n.in || undefined, kind: n.kind, who: n.who || undefined, via: n.via || undefined,
-      by: n.by || undefined, on: n.on.length ? n.on : undefined, top: n.top || undefined, result: n.result || undefined, 今日やった: n.did === today() || undefined,
-      status: status(s, n), idleDays: idleDays(n) || undefined })),
+      by: n.by || undefined, on: n.on.length ? n.on : undefined, maybe: n.maybe.length ? n.maybe : undefined, top: n.top || undefined, result: n.result || undefined, 今日やった: n.did === today() || undefined,
+      status: status(s, n), idleDays: idleDays(n) || undefined, waitDays: (n.kind === 'wait' && waitDays(n)) || undefined })),
     links: s.links, focus: s.focus, later: s.later, 話してきた道: trail(s).map(n => n.title),
   };
   const here = find(s, s.at);

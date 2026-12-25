@@ -191,7 +191,7 @@ test('急ぎは、この先に控えた締切からも伝わる。大事と言�
 });
 
 test('当日より前は休み、候補のうちは決めることが今できる。重なりは包みを数えない', () => {
-  const s = map([D('ev', { on: ['2026-12-28'] }), D('cand', { on: ['2026-12-28', '2026-12-29'] }), D('p', { by: '2027-01-15' }), D('c', { in: 'p', by: '2027-01-15' })]);
+  const s = map([D('ev', { on: ['2026-12-28'] }), D('cand', { maybe: ['2026-12-28', '2027-01-05..'] }), D('p', { by: '2027-01-15' }), D('c', { in: 'p', by: '2027-01-15' })]);
   assert.deepEqual([st(s, 'ev'), st(s, 'cand')], ['rest', 'ready']);
   assert.equal(status(s, find(s, 'ev'), Date.parse('2026-12-27T15:30:00Z')), 'ready'); // 日本では28日
   assert.deepEqual(B.clashes(s, NOW).map(c => [c.date, c.items.length]), [['2026-12-28', 2]]);
@@ -211,7 +211,7 @@ test('でたらめな地図でも、どの一覧も同じ判定を使い、止�
   let z = 7; const R = n => (z = (z * 48271) % 2147483647) % n;
   for (let k = 0; k < 150; k++) {
     const N = 4 + R(22), kinds = ['task', 'task', 'wait', 'wish', 'habit'];
-    const s = map(Array.from({ length: N }, (_, i) => D('n' + i, { in: i && R(3) ? 'n' + R(i) : null, kind: kinds[R(5)], done: !R(4), result: ['', 'A', 'B'][R(3)], by: R(4) ? '' : `2027-01-${10 + R(20)}`, on: R(5) ? [] : ['2026-12-28', '2026-12-29'].slice(R(2)) })), Array.from({ length: N }, () => ['n' + R(N), 'n' + R(N), ['', 'A', 'B'][R(3)]]));
+    const s = map(Array.from({ length: N }, (_, i) => D('n' + i, { in: i && R(3) ? 'n' + R(i) : null, kind: kinds[R(5)], done: !R(4), result: ['', 'A', 'B'][R(3)], by: R(4) ? '' : `2027-01-${10 + R(20)}`, on: R(5) ? [] : ['2026-12-28'], maybe: R(5) ? [] : ['2026-12-28', '2026-12-29..'].slice(R(2)) })), Array.from({ length: N }, () => ['n' + R(N), 'n' + R(N), ['', 'A', 'B'][R(3)]]));
     const all = s.nodes.map(n => status(s, n, NOW)), text = outline(s, NOW).split('\n');
     assert.equal(text.length, N);
     for (const [i, n] of s.nodes.entries()) {
@@ -221,4 +221,47 @@ test('でたらめな地図でも、どの一覧も同じ判定を使い、止�
     }
     B.clashes(s, NOW); foreground(s); choices(s, 'mid'); assert.deepEqual(clean(structuredClone(s)), s);
   }
+});
+
+/* ---------- 1つの値に2つの意味を持たせない ---------- */
+test('待った日数は、名前や日付を直しても変わらない。相手の番になった時から数える', () => {
+  const ago = d => NOW - d * 864e5, w = () => map([D('a', { touched: ago(9) }), D('w', { kind: 'wait', touched: ago(5) }), D('v', { kind: 'wait', touched: ago(9) })], [['a', 'v']]);
+  const wd = (ops, id = 'w') => B.waitDays(find(applyOps(w(), { ops }, NOW).state, id), NOW);
+  assert.equal(wd([{ op: 'update', id: 'w', title: 'x', by: '2027-01-01', who: '田中' }]), 5);
+  assert.equal(wd([{ op: 'update', id: 'w', days: 2 }]), 2);
+  assert.equal(wd([{ op: 'update', id: 'a', done: true }], 'v'), 0);
+  assert.equal(wd([{ op: 'update', id: 'a', done: true }, { op: 'update', id: 'v', days: 3 }], 'v'), 3);
+  assert.equal(wd([{ op: 'update', id: 'a', kind: 'wait' }], 'a'), 0);
+});
+
+test('候補は決まった日と別。1つでも幅でも、決める作業は今できる。決まれば候補は消える', () => {
+  for (const maybe of [['2026-12-28'], ['2027-01-05..'], ['2026-12-28', '2027-01-05..2027-01-08'], ['..2027-01-08']]) {
+    const r = applyOps(map([D('t')]), { ops: [{ op: 'update', id: 't', maybe }] }, NOW); assert.deepEqual(r.wrong, []);
+    assert.equal(st(r.state, 't'), 'ready'); assert.deepEqual(clean(structuredClone(r.state)), r.state);
+    const d = applyOps(r.state, { ops: [{ op: 'update', id: 't', on: ['2026-12-28'] }] }, NOW).state; assert.deepEqual([st(d, 't'), find(d, 't').maybe], ['rest', []]);
+  }
+  assert.match(outline(map([D('t', { maybe: ['2027-01-05..', '2026-12-28'] })]), NOW), /候補 12\/28か1\/5以降/);
+  for (const maybe of ['1/5以降', '..', '2027-01-08..2027-01-05', '2027-01-05..x']) assert.equal(applyOps(map([D('t')]), { ops: [{ op: 'update', id: 't', maybe }] }).wrong.length, 1);
+  assert.deepEqual(find(map([D('t', { on: ['2026-12-28', '2026-12-30'] })]), 't').maybe, ['2026-12-28', '2026-12-30']); // 前の形で候補だったもの
+});
+
+test('同じ日でも、予定の重なりと締切の重なりを分ける。幅のある候補は重なりにしない', () => {
+  const k = (...nodes) => B.clashes(map(nodes), NOW).map(c => c.kind), d = '2026-12-28';
+  assert.deepEqual(k(D('a', { on: [d] }), D('b', { maybe: [d] })), ['予定が重なる']);
+  assert.deepEqual(k(D('a', { by: d }), D('b', { by: d })), ['締切が同じ日']);
+  assert.deepEqual(k(D('a', { on: [d] }), D('b', { by: d })), ['予定の日に締切もある']);
+  assert.deepEqual(k(D('a', { on: [d] }), D('b', { maybe: ['2026-12-28..'] })), []);
+  assert.deepEqual(k(D('a', { on: [d], by: d })), []);
+});
+
+test('合流は「どちらか」と読め、片方が直接つながっていても通る。両方要るものは「どちらか」にしない', () => {
+  const s = map(['j', 'a', 'a2', 'b', 'x', 'm', 'k'].map(i => D(i)), [['j', 'a', '続ける'], ['a', 'a2'], ['j', 'b', '抜ける'], ['a2', 'm'], ['b', 'm'], ['x', 'm'], ['a2', 'k'], ['j', 'k', '抜ける']]);
+  const say = (t, i) => B.after(t, find(t, i)), pick = r => { const t = structuredClone(s); Object.assign(find(t, 'j'), { done: true, result: r }); return t; };
+  assert.equal(say(s, 'm'), '「a2」か「b」の、どちらかのあと・「x」のあと');
+  assert.equal(say(s, 'k'), '「a2」が終わるか、「j」が「抜ける」になると進める'); assert.ok(B.either(s, find(s, 'm')));
+  const out = pick('抜ける'), stay = pick('続ける');
+  assert.deepEqual([st(out, 'a2'), st(out, 'k'), st(out, 'm'), say(out, 'm')], ['off', 'ready', 'rest', '「b」「x」のあと']);
+  assert.deepEqual([st(stay, 'b'), st(stay, 'k'), say(stay, 'k')], ['off', 'rest', '「a2」のあと']);
+  find(stay, 'a').done = find(stay, 'a2').done = true; assert.equal(st(stay, 'k'), 'ready');
+  assert.ok(!B.either(map([D('a'), D('b'), D('m')], [['a', 'm'], ['b', 'm']]), D('m')));
 });

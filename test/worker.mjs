@@ -49,25 +49,25 @@ try {
   await ok('画面と同時に変えても、黙って上書きしない', async () => {
     const { state } = await api('GET', '/api/map'), w = state.nodes.find(n => n.title === '田中のデータ').id;
     await call(c, 'change_map', { ops: [{ op: 'update', id: w, done: true }] });
-    const old = await api('PUT', '/api/map', { form: 3, base: state.rev, state: { ...state, rev: 'page1' } }); assert.equal(old.status, 409); assert.equal(old.state.nodes.find(n => n.id === w).done, true);
+    const old = await api('PUT', '/api/map', { form: 4, base: state.rev, state: { ...state, rev: 'page1' } }); assert.equal(old.status, 409); assert.equal(old.state.nodes.find(n => n.id === w).done, true);
     const page = (rev, edit) => { const s = structuredClone(old.state); edit(s); return { ...s, rev }; };
     // 名前を変えた後は、それを消さないように断り、何を変えたかを言う
-    assert.equal((await api('PUT', '/api/map', { form: 3, base: old.state.rev, state: page('page2', s => { s.nodes[0].title = '卒業論文'; }) })).status, 200);
+    assert.equal((await api('PUT', '/api/map', { form: 4, base: old.state.rev, state: page('page2', s => { s.nodes[0].title = '卒業論文'; }) })).status, 200);
     const no = await call(c, 'undo_last_change'); assert.equal(no.ok, false); assert.match(no.message, /卒業論文/);
     assert.equal((await api('PUT', '/api/map', { base: 'page2', state: page('old', () => {}) })).status, 426); // 開いたままの古い画面
     // 見る場所を変え、並べ直しただけなら戻せる。並べた場所は残る
-    assert.equal((await api('PUT', '/api/map', { form: 3, base: 'page2', state: page('page3', s => { s.focus = null; s.at = null; s.nodes[0].x = 777; }) })).status, 200);
+    assert.equal((await api('PUT', '/api/map', { form: 4, base: 'page2', state: page('page3', s => { s.focus = null; s.at = null; s.nodes[0].x = 777; }) })).status, 200);
     assert.equal((await call(c, 'undo_last_change')).ok, true);
     const now = (await api('GET', '/api/map')).state; assert.equal(now.nodes.find(n => n.id === w).done, false); assert.equal(now.nodes[0].x, 777); assert.equal(now.at, null);
   });
   await ok('日付・分かれ目・習慣を受け取り、間違いは書かずに理由を返す', async () => {
     const add = (o) => ({ op: 'add', ...o }), day = n => new Date(Date.now() + 9 * 36e5 + n * 864e5).toISOString().slice(0, 10);
     const r = await call(c, 'change_map', { focus: 'solo', ops: [add({ id: 'p', title: '動画', by: day(20) }), add({ id: 'j', title: '続けるか決まる', in: 'p', on: [day(5)] }), add({ id: 'a', title: '直してもらう', in: 'p' }), add({ id: 'b', title: '自分で直す', in: 'p' }),
-      { op: 'link', from: 'j', to: 'a', when: '続ける', sure: true }, { op: 'link', from: 'j', to: 'b', when: '抜ける', sure: true }, add({ id: 'h', title: '散歩', kind: 'habit', in: 'p' }), add({ id: 'solo', title: '電池を買う', on: [day(5), day(6)] })] });
+      { op: 'link', from: 'j', to: 'a', when: '続ける', sure: true }, { op: 'link', from: 'j', to: 'b', when: '抜ける', sure: true }, add({ id: 'h', title: '散歩', kind: 'habit', in: 'p' }), add({ id: 'solo', title: '電池を買う', maybe: [day(5), `${day(7)}..`] })] });
     assert.equal(r.ok, true, r.message); assert.match(r.message, /focus は動かしていません/);
     const m = r.map, id = t => m.nodes.find(n => n.title === t).id;
     assert.deepEqual(m.undecided[0].options.map(o => [o.result, o.leads_to[0]]), [['続ける', '直してもらう'], ['抜ける', '自分で直す']]);
-    assert.equal(m.same_day[0].items.length, 2); assert.equal(m.habits[0].done_today, false); assert.ok(m.can_do_now.some(n => n.title === '電池を買う'));
+    assert.deepEqual([m.same_day[0].items.length, m.same_day[0].kind], [2, '予定が重なる']); assert.equal(m.habits[0].done_today, false); assert.ok(m.can_do_now.some(n => n.title === '電池を買う'));
     for (const [ops, say] of [[[{ op: 'update', id: id('続けるか決まる'), done: true }], /「続ける」か「抜ける」/], [[{ op: 'update', id: id('動画'), by: '12/28' }], /YYYY-MM-DD/]]) { const x = await call(c, 'change_map', { ops }); assert.equal(x.ok, false); assert.match(x.message, say); }
     const d = await call(c, 'change_map', { ops: [{ op: 'update', id: id('続けるか決まる'), result: '抜ける' }, { op: 'update', id: id('散歩'), done: true }] });
     assert.deepEqual(['直してもらう', '自分で直す', '散歩'].map(t => d.map.nodes.find(n => n.title === t).status), ['off', 'ready', 'habit']); assert.equal(d.map.habits[0].done_today, true);

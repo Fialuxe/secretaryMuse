@@ -132,7 +132,13 @@ const defaultHandler = { async fetch(request, env) {
 } };
 
 const TYPE = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
-export default { fetch(request, env, ctx) {
+// つながらない時に原因を追えるように、届いた要求の種類と結果だけを残す。合言葉、中身、URLの ? より後は残さない
+export default { async fetch(request, env, ctx) {
+  const answer = await handle(request, env, ctx), auth = request.headers.get('authorization');
+  console.log(JSON.stringify({ at: `${request.method} ${new URL(request.url).pathname}`, status: answer.status, auth: !auth ? 'なし' : /^Bearer \S+$/i.test(auth) ? 'Bearer' : 'Bearerの形ではない', client: (request.headers.get('user-agent') ?? '').slice(0, 80) }));
+  return answer;
+} };
+function handle(request, env, ctx) {
   // 画面そのものに秘密は無い。中身は合言葉を入れてから届く
   const path = new URL(request.url).pathname, file = path === '/' ? '/index.html' : path;
   if (Object.hasOwn(page, file) && (request.method === 'GET' || request.method === 'HEAD')) return new Response(request.method === 'HEAD' ? null : page[file], { headers: { 'content-type': `${TYPE[file.split('.').pop()]}; charset=utf-8`, 'cache-control': 'no-cache', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff', 'content-security-policy': "frame-ancestors 'none'" } });
@@ -147,4 +153,4 @@ export default { fetch(request, env, ctx) {
     refreshTokenTTL: 90 * 86400, refreshTokenIdleTTL: 90 * 86400, clientRegistrationTTL: undefined, // 使っている間は、つなぎ直しを求めない
     resolveExternalToken: async ({ token, env }) => (await isKey(token, env) ? { props: {}, audience: resource } : null), // OAuthの無い相手は、合言葉をそのまま鍵にする
   }).fetch(request, env, ctx);
-} };
+}

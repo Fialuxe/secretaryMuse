@@ -10,17 +10,15 @@ body{display:flex;flex-direction:column;background:var(--panel);color:var(--ink)
 button{font:inherit;font-weight:700;color:inherit;background:none;border:1.5px solid var(--edge);border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer;white-space:nowrap}
 button:disabled{opacity:.4;cursor:default}
 :focus-visible{outline:3px solid var(--act);outline-offset:2px}
-#head{display:flex;align-items:center;gap:4px;padding:4px 12px;flex:none}
-#head button{border:0;min-height:36px;padding:0 8px;font-size:14px}
-h1{font-size:18px;margin:0 auto 0 4px;white-space:nowrap}
-#path{display:flex;align-items:center;gap:8px;padding:6px 16px;background:var(--now);color:#fff;flex:none}
-#path button{border:0;padding:0 6px}
-#lost{border:1.5px solid #fff!important;padding:0 10px!important;font-size:14px;flex:none}
-#path :focus-visible{outline-color:#fff}
-#crumbs{flex:1;display:flex;align-items:center;overflow-x:auto;scrollbar-width:none}
-#crumbs button{flex:none;font-weight:400}
-#crumbs button+button::before{content:"›";margin-right:10px;opacity:.8}
-#crumbs [aria-current]{font-weight:700;font-size:18px}
+header{display:flex;align-items:center;gap:2px;padding:2px 8px;flex:none}
+header button,summary{border:0;font-weight:400;font-size:14px;color:var(--soft);padding:0 8px}
+#crumbs{flex:1;display:flex;overflow-x:auto;scrollbar-width:none}
+#crumbs button{flex:none}#crumbs button::after{content:"›";margin-left:8px}
+#lost{flex:none}
+#menu{position:relative;flex:none}
+summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;font-size:22px;cursor:pointer}summary::-webkit-details-marker{display:none}
+#menu>div{position:absolute;right:0;top:44px;z-index:8;display:grid;background:var(--panel);border:1px solid var(--edge);border-radius:12px;padding:4px;min-width:170px}
+#menu>div button{color:var(--ink);text-align:left;font-size:16px;padding:0 14px}
 #board{position:relative;flex:1;min-height:150px;overflow:hidden;touch-action:none;cursor:grab;background:var(--bg);user-select:none;-webkit-user-select:none}
 #world{position:absolute;left:0;top:0;transform-origin:0 0}
 #lines{position:absolute;overflow:visible;width:1px;height:1px;pointer-events:none}
@@ -47,36 +45,33 @@ h1{font-size:18px;margin:0 auto 0 4px;white-space:nowrap}
 #counts{position:absolute;left:0;right:0;top:0;padding:8px 12px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;touch-action:pan-x;pointer-events:none}
 #counts button{pointer-events:auto;flex:none;background:var(--panel);font-size:14px;padding:0 10px}
 #counts [aria-pressed=true]{background:var(--ink);color:var(--panel)}
-#sample{position:absolute;left:12px;bottom:10px;margin:0;background:var(--panel);padding:2px 4px 2px 12px;border-radius:12px;font-size:14px}
-#sample button{border:0;color:var(--act);font-size:14px;padding:0 8px}
-#sheet{flex:none;padding:10px 16px;border-top:1px solid var(--edge);max-height:45%;overflow:auto}
+#sheet{flex:none;padding:8px 12px;border-top:1px solid var(--edge);max-height:45%;overflow:auto}#sheet details{margin-top:4px}#sheet summary{width:auto;height:40px;font-size:14px;place-items:center start;padding:0}
 #sheet .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
 #sheet input{flex:1;min-width:150px}
 #sheet ul{margin:8px 0 0;padding:0;list-style:none}
 #sheet li{display:flex;gap:8px;align-items:center;font-size:15px}#sheet li span{flex:1}
 #sheet li button{border:0;color:var(--act);padding:0 8px}
 input,textarea{font:inherit;color:inherit;background:light-dark(#fff,#1a1d26);border:1.5px solid var(--edge);border-radius:12px;padding:9px 12px;min-height:44px}
-#tray{display:flex;align-items:center;gap:10px;padding:6px 16px;border-top:1px solid var(--edge);flex:none}
-#tray>b{font-size:14px;flex:none}
+#tray{padding:8px 12px 0;flex:none}
 #chips{display:flex;gap:8px;overflow-x:auto;flex:1;scrollbar-width:thin;font-size:14px;color:var(--soft)}
 #chips button{flex:none;background:var(--can);color:#14161c;font-size:15px;touch-action:pan-x;user-select:none;-webkit-user-select:none}
 #chips .new,#chips .here{outline:3px solid var(--act);outline-offset:-3px}
 #ghost{position:fixed;z-index:9;pointer-events:none;background:var(--can);color:#14161c;border:2px solid var(--edge);border-radius:12px;padding:8px 14px;font-weight:700;transform:translate(-50%,-120%)}
-footer{flex:none;padding:8px 16px max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--edge)}
-#say{max-height:38vh;overflow:auto;margin-bottom:8px}
-#say q{display:block;color:var(--soft);font-size:14px;quotes:"「" "」"}
-#say .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-#say .acts button{color:var(--act);white-space:normal;text-align:left;line-height:1.25;padding:4px 12px}
-#say .acts small{display:block;font-weight:400;font-size:13px;color:var(--soft)}
-#say pre{white-space:pre-wrap;font:inherit;margin:6px 0 0;padding:8px 12px;border:1.5px solid var(--edge);border-radius:12px;user-select:text}
-#choice{display:flex;gap:8px;margin-bottom:8px}
-#yes,#send{background:var(--now);border-color:var(--now);color:#fff}
-form{display:flex;gap:8px;align-items:flex-end;margin:0}
+/* 言葉は地図の上に一言だけ浮かべる */
+#say{position:absolute;left:12px;right:12px;bottom:8px;margin:auto;width:fit-content;max-width:min(560px,calc(100% - 24px));max-height:60%;overflow:auto;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 14px;font-size:15px;line-height:1.4;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;cursor:default;touch-action:auto}
+#say.one{flex-wrap:nowrap}#say.one button{white-space:nowrap}#say.one .acts{flex:none}#say>span{flex:0 1 auto;margin-right:8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+#say>span.all{-webkit-line-clamp:none}
+#say button{border:0;color:inherit;min-height:40px;padding:4px 10px;font-size:15px;background:light-dark(#343846,#d3d6e0);white-space:normal;text-align:left;line-height:1.25}
+#say button.x{background:none;font-weight:400;padding:4px 8px}
+#say .acts{display:flex;flex-wrap:wrap;gap:6px}
+#say small{display:block;font-weight:400;font-size:13px;opacity:.8}
+#say pre{flex-basis:100%;white-space:pre-wrap;font:inherit;margin:0;padding:6px 0;user-select:text;-webkit-user-select:text}
+#send{background:var(--now);border-color:var(--now);color:#fff}
+form{display:flex;gap:8px;align-items:flex-end;margin:0;padding:8px 12px max(8px,env(safe-area-inset-bottom));flex:none}
+#box{padding:0 12px;font-weight:400;color:var(--soft)}#box.new{border-color:var(--new);color:var(--new)}
 textarea{flex:1;resize:none;max-height:140px}
 #mic[aria-pressed=true]{background:var(--ink);color:var(--panel)}
-#foot{display:flex;align-items:center;gap:10px}
-#take{border:0;color:var(--act);padding:0 4px 0 0}
-#saved{font-size:13px;color:var(--soft);margin-left:auto;text-align:right}
+#saved{display:block;font-size:13px;color:var(--new);padding:0 12px 8px;text-align:center}#saved:empty{display:none}
 #blank{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;font-size:26px;font-weight:700;line-height:1.35;pointer-events:none}
 /* 頭の中: 今と次だけがはっきりして、あとはもや */
 #world.glide{transition:transform .45s ease}
@@ -94,4 +89,3 @@ textarea{flex:1;resize:none;max-height:140px}
 #world.far .item i{display:none}#world.far .item span{font-size:22px;line-height:1.12}#world.far .item{padding:4px 8px}#world.far .item.goal b{font-size:26px}
 select{font:inherit;color:inherit;background:light-dark(#fff,#1a1d26);border:1.5px solid var(--edge);border-radius:12px;min-height:44px;padding:0 8px}
 #chips .wish{background:none;color:var(--ink);border-style:dashed}
-@media(max-width:480px){#path{padding-inline:10px}footer,#tray{padding-inline:12px}}

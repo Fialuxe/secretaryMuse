@@ -9,38 +9,35 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<claude-header id="head">
-  <h1>頭の中</h1>
-  <button id="undo" disabled>元に戻す</button>
-  <button id="tidy">整理して見る</button>
-  <button id="copy">書き出す</button>
-</claude-header>
-
-<nav id="path" aria-label="来た道">
-  <div id="crumbs"></div>
+<header id="path">
+  <nav id="crumbs" aria-label="来た道"></nav>
   <button id="lost">何の話だっけ？</button>
-</nav>
+  <details id="menu"><summary aria-label="ほかの操作">…</summary><div>
+    <button id="undo" disabled>元に戻す</button>
+    <button id="tidy">整理して見る</button>
+    <button id="take">今、取るなら</button>
+    <button id="copy">文字で書き出す</button>
+    <button id="fresh">まっさらにする</button>
+    <claude-share></claude-share><claude-comment></claude-comment>
+  </div></details>
+</header>
 
 <main id="board" aria-label="考えのつながり">
   <div id="world"><svg id="lines" aria-hidden="true"></svg><div id="pieces"></div></div>
   <p id="blank" hidden>今いちばん<br>気になっていることは？</p>
-  <div id="counts" role="group" aria-label="絞り込み"></div>
-  <p id="sample">これは例です。<button id="fresh">自分の頭の中を出す</button></p>
+  <div id="counts" role="group" aria-label="絞り込み" hidden></div>
+  <div id="say" role="status" aria-live="polite" hidden></div>
 </main>
 
+<section id="tray" aria-label="つなぐ前の考え" hidden><div id="chips"></div></section>
 <section id="sheet" aria-label="選んだ考え" hidden></section>
-<section id="tray" aria-label="インボックス"><b>つなぐ前</b><div id="chips"></div></section>
-
-<footer>
-  <div id="say" role="status" aria-live="polite"></div>
-  <div id="choice" hidden><button id="yes">この形にする</button><button id="no">今のままにする</button></div>
-  <form id="form">
-    <textarea id="words" rows="1" aria-label="思いついたことを話す" placeholder="思いついたまま、どうぞ"></textarea>
-    <button type="button" id="mic" hidden>話す</button>
-    <button id="send">出す</button>
-  </form>
-  <div id="foot"><button id="take">今、取るなら</button><small id="saved"></small></div>
-</footer>
+<form id="form">
+  <button type="button" id="box" aria-expanded="false" aria-controls="tray" hidden></button>
+  <textarea id="words" rows="1" aria-label="思いついたことを話す" placeholder="思いついたまま"></textarea>
+  <button type="button" id="mic" hidden>話す</button>
+  <button id="send">出す</button>
+</form>
+<small id="saved" role="status"></small>
 <script type="module" src="app.js"></script>
 </body>
 </html>

@@ -3,9 +3,11 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "secretary-muse",
   "main": "worker/index.js",
+  "workers_dev": true,
+  "preview_urls": false,
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
-  "assets": { "directory": "./prototype" },
+  "build": { "command": "node worker/pack.mjs", "watch_dir": "prototype" },
   "durable_objects": { "bindings": [{ "name": "MAP", "class_name": "MapStore" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MapStore"] }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }]

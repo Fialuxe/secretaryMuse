@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { MAP_RULES } from '../prototype/prompt.js';
 import { load, look, change } from './map.js';
+import page from './page.js';
 
 /* ---------- 地図の置き場。1枚だけ。読み書きは1つずつ順番に行われる ---------- */
 export class MapStore extends DurableObject {
@@ -129,7 +130,11 @@ const defaultHandler = { async fetch(request, env) {
   return new Response('ありません', { status: 404 });
 } };
 
+const TYPE = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 export default { fetch(request, env, ctx) {
+  // 画面そのものに秘密は無い。中身は合言葉を入れてから届く
+  const path = new URL(request.url).pathname, file = path === '/' ? '/index.html' : path;
+  if (Object.hasOwn(page, file) && (request.method === 'GET' || request.method === 'HEAD')) return new Response(request.method === 'HEAD' ? null : page[file], { headers: { 'content-type': `${TYPE[file.split('.').pop()]}; charset=utf-8`, 'cache-control': 'no-cache', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff', 'content-security-policy': "frame-ancestors 'none'" } });
   // 短い合言葉は、外から当てられてしまう
   if (!env.KEY || env.KEY.length < 20) return json({ message: '合言葉 KEY がまだ無いか、20文字より短いです' }, 503);
   const resource = `${new URL(request.url).origin}/mcp`;

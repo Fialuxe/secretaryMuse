@@ -9,7 +9,7 @@ const LS = 'atama-board-v1';
 
 let S = B.example(), preview = null, fresh = new Set(), picked = null, joining = false, filter = null;
 let sample = null, db = null, ready = false, busy = false, queue = [], recent = [], undo = [];
-let cam = { x: 0, y: 0, z: 1 }, line = null, dragging = false, failed = '';
+let cam = { x: 0, y: 0, z: 1 }, line = null, dragging = false, failed = '', neat = null;
 
 /* ---------- 保存 ---------- */
 let timer = 0, saving = false, dirty = false;
@@ -83,10 +83,10 @@ function greet() {
   const go = here ? [act_('続きから', () => { show(here.id); tell(`「${here.title}」の続きをどうぞ。`); $('words').focus(); })] : [];
   const askWait = wait && Date.now() - S.asked > 72e6;
   S.seen = Date.now();
-  if (away >= 3) ask(`おかえりなさい。${away}日ぶりですね。${here ? `前は「${here.title}」の話をしていました。` : ''}`,
+  if (away >= 3) ask(`おかえりなさい。${away}日ぶりですね。${here ? `前は「${here.title}」の話で${here.said ? `「${here.said}」と言って` : '止まって'}いました。` : ''}`,
     [...go, ...(old.length ? [act_(`今も生きているか確かめる（${old.length}）`, () => sweep(old.map(n => n.id)))] : [])]);
   else if (askWait) { S.asked = Date.now(); nudge(wait.id); }
-  else if (here) ask(`前は「${here.title}」の話をしていました。`, go);
+  else if (here) ask(`前は「${here.title}」の話で${here.said ? `「${here.said}」と言って` : '止まって'}いました。`, go);
   save();
 }
 function sweep(ids) {
@@ -160,8 +160,9 @@ async function pump() {
       tell(reply, false, words); render(); fit();
     } else {
       undo.push(JSON.stringify(S));
-      S = r.state; fresh = new Set(r.changed); save();
-      tell(reply, r.changed.length > 0, words); render(); show(S.focus);
+      S = r.state; const now = B.find(S, S.focus); if (now) now.said = words.replace(/\s+/g, ' ').slice(-120);
+      fresh = new Set(r.changed); save();
+      tell(reply, r.changed.length > 0, words); render(); if (!neat && B.find(S, S.focus)?.x != null) center(B.find(S, S.focus)); else show(S.focus);
     }
   } catch (e) {
     if (e?.code === 'not_granted') sample = null;
@@ -182,6 +183,7 @@ function whereWasI() {
   const back = t.at(-2);
   tell(t.length > 2 ? `「${t[0].title}」の話から${t.slice(1, -1).map(n => `「${n.title}」`).join('、')}と進んで、今は「${here.title}」です。`
     : back ? `「${back.title}」の話から、今は「${here.title}」です。` : `「${here.title}」の話をしています。`);
+  if (here.said) line.reply += `最後に「${here.said}」と言っていました。`;
   line.acts = [...(back ? [act_(`「${back.title}」に戻る`, () => goTo(back.id))] : []),
     ...S.later.map(id => B.find(S, id)).filter(n => n && !n.done && n !== back).slice(0, 3).map(n => act_(n.title, () => goTo(n.id), '話しかけのまま'))];
   renderSay();
@@ -194,11 +196,13 @@ function goTo(id) {
     // 離れた話題がまだ終わっていなければ、話しかけとして残す
     if (from && from !== id && !B.find(s, from)?.done && !s.later.includes(from)) s.later.push(from);
   });
-  tell(`「${B.find(S, id).title}」の話に戻りました。`); show(id);
+  const n = B.find(S, id); tell(`「${n.title}」の話に戻りました。${n.said ? `前は「${n.said}」と言っていました。` : ''}`);
+  if (!neat && n.x !== null) center(n); else show(id);
 }
 
 /* ---------- 描く ---------- */
 const view = () => preview?.state ?? S;
+const at = n => neat?.get(n.id) ?? n;
 // 終わって1週間たった考えはしまう。「終わった」を押すと出てくる
 const tucked = (s, n) => n.done && n.kind !== 'goal' && filter !== 'done' && B.idleDays(n) >= 7 && !B.trail(s).includes(n);
 function sub(s, n, st) {
@@ -207,15 +211,18 @@ function sub(s, n, st) {
   return st === 'done' ? '終わった' : st === 'ready' && n.kind !== 'goal' ? '今できる' : '';
 }
 function render() {
-  const s = view(), gone = preview ? S.nodes.filter(n => !B.find(s, n.id)) : [], held = document.activeElement?.dataset?.id;
+  const s = view(), mind = !neat && !preview, front = B.foreground(s), gone = preview ? S.nodes.filter(n => !B.find(s, n.id)) : [], held = document.activeElement?.dataset?.id;
+  if (neat) neat = B.tidy(S);
+  $('world').classList.toggle('mind', mind);
   $('pieces').replaceChildren(...[...s.nodes, ...gone].filter(n => n.x !== null && !tucked(s, n)).map(n => {
     const st = B.status(s, n), dead = gone.includes(n);
-    const b = el('button', { className: 'item' }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: dead ? '外す' : sub(s, n, st) })));
+    const b = el('button', { className: 'item' }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: dead ? '外す' : mind && n === front.next && st === 'rest' ? 'その次' : sub(s, n, st) })));
     b.dataset.id = n.id;
     b.classList.add(st);
     for (const [c, on] of [['goal', n.kind === 'goal'], ['here', s.focus === n.id], ['new', fresh.has(n.id)], ['gone', dead],
-      ['target', picked === n.id], ['faint', filter && filter !== 'done' && filter !== st]]) b.classList.toggle(c, !!on);
-    b.style.transform = `translate(${n.x}px,${n.y}px)`;
+      ['target', picked === n.id], ['next', mind && n === front.next && s.focus !== n.id], ['near', mind && front.near.includes(n)],
+      ['haze', mind && s.focus !== n.id && !front.near.includes(n)], ['clear', filter === st || fresh.has(n.id)], ['faint', filter && filter !== 'done' && filter !== st]]) b.classList.toggle(c, !!on);
+    b.style.transform = `translate(${at(n).x}px,${at(n).y}px)`;
     return b;
   }));
   lines();
@@ -246,9 +253,11 @@ function render() {
 function lines() {
   const s = view(), out = [], had = new Set(S.links.map(l => l.from + '>' + l.to));
   for (const l of s.links) {
+    // 頭の中では、線は今の考えの周りにだけ見える
+    if (!neat && !preview && l.from !== s.focus && l.to !== s.focus && !(fresh.has(l.from) && fresh.has(l.to))) continue;
     const a = B.find(s, l.from), b = B.find(s, l.to);
     if (!a || !b || a.x === null || b.x === null || tucked(s, a) || tucked(s, b)) continue;
-    const x1 = a.x + B.W / 2, y1 = a.y + 2, x2 = b.x + B.W / 2, y2 = b.y + B.H + 9, k = Math.max(30, Math.abs(y1 - y2) / 2);
+    const p = at(a), q = at(b), x1 = p.x + B.W / 2, y1 = p.y + 2, x2 = q.x + B.W / 2, y2 = q.y + B.H + 9, k = Math.max(30, Math.abs(y1 - y2) / 2);
     const c = [!l.sure && 'guess', B.status(s, b) === 'rest' && !a.done && B.status(s, a) === 'rest' && 'rest', preview && !had.has(l.from + '>' + l.to) && 'new'].filter(Boolean).join(' ');
     out.push(`<path class="${c}" d="M${x1} ${y1}C${x1} ${y1 - k} ${x2} ${y2 + k} ${x2} ${y2}"/><path class="tip" d="M${x2} ${y2 - 9}l7 12h-14z"/>`);
   }
@@ -295,19 +304,24 @@ function look() {
   $('world').classList.toggle('far', cam.z < .68);
 }
 function fit() {
-  const on = view().nodes.filter(n => n.x !== null), r = $('board').getBoundingClientRect(); if (!on.length) { cam = { x: r.width / 2 - 86, y: 80, z: 1 }; return look(); }
+  const on = view().nodes.filter(n => n.x !== null && !tucked(view(), n)).map(at), r = $('board').getBoundingClientRect(); if (!on.length) { cam = { x: r.width / 2 - 86, y: 80, z: 1 }; return look(); }
   const x0 = Math.min(...on.map(n => n.x)), x1 = Math.max(...on.map(n => n.x)) + B.W, y0 = Math.min(...on.map(n => n.y)), y1 = Math.max(...on.map(n => n.y)) + B.H;
   const z = Math.max(.3, Math.min(1.1, (r.width - 32) / (x1 - x0), (r.height - 120) / (y1 - y0)));
   cam = { z, x: (r.width - (x0 + x1) * z) / 2, y: 62 + (r.height - 120 - (y1 - y0) * z) / 2 - y0 * z }; look();
 }
 // ふだんは「今ここ」の周りを、読める大きさで見せる
-function home() { fit(); if (cam.z < .8 && S.focus) { cam.z = .8; cam.x = cam.y = 1e6; show(S.focus); } }
+function home() { fit(); const n = B.find(S, S.focus); if (!neat && n && n.x !== null) { cam.z = $('board').clientWidth < 600 ? .78 : 1; center(n); } }
+function center(n) {
+  const r = $('board').getBoundingClientRect();
+  $('world').classList.add('glide'); setTimeout(() => $('world').classList.remove('glide'), 500);
+  cam.x = r.width / 2 - (at(n).x + B.W / 2) * cam.z; cam.y = r.height * (neat ? .6 : .74) - (at(n).y + B.H / 2) * cam.z; look();
+}
 // 見えているなら動かさない。見えないときだけ寄せる
 function show(id) {
   const n = B.find(view(), id); if (!n || n.x === null) return;
-  const r = $('board').getBoundingClientRect(), x = n.x * cam.z + cam.x, y = n.y * cam.z + cam.y;
+  const r = $('board').getBoundingClientRect(), x = at(n).x * cam.z + cam.x, y = at(n).y * cam.z + cam.y;
   if (x >= 0 && y >= 56 && x + B.W * cam.z <= r.width && y + B.H * cam.z <= r.height && cam.z >= .5) return;
-  cam.z = Math.max(cam.z, .7); cam.x = r.width / 2 - (n.x + B.W / 2) * cam.z; cam.y = r.height * .6 - (n.y + B.H / 2) * cam.z; look();
+  cam.z = Math.max(cam.z, .7); center(n);
 }
 const zoom = (f, px, py) => { const z = Math.min(2, Math.max(.25, cam.z * f)), k = z / cam.z; cam = { z, x: px - (px - cam.x) * k, y: py - (py - cam.y) * k }; look(); };
 
@@ -344,7 +358,7 @@ function move(e) {
   if (!act.moved && Math.hypot(dx, dy) < 7) return;
   act.moved = dragging = true;
   if (!act.n) { cam.x = act.cx + dx; cam.y = act.cy + dy; return look(); }
-  act.x = act.n.x + dx / cam.z; act.y = act.n.y + dy / cam.z;
+  act.x = at(act.n).x + dx / cam.z; act.y = at(act.n).y + dy / cam.z;
   act.piece.classList.add('drag'); act.piece.style.transform = `translate(${act.x}px,${act.y}px)`;
   const t = under(e.clientX, e.clientY, act.n.id);
   if (t !== act.over) { act.over?.classList.remove('target'); t?.classList.add('target'); act.over = t; }
@@ -359,6 +373,7 @@ function up(e) {
   if (!a.n) return;
   // 重ねたらつながる。それ以外は置いた場所に残る
   if (a.over) { const to = a.over.dataset.id; if (S.links.some(l => l.from === a.n.id && l.to === to)) return render(); return join(a.n.id, to); }
+  if (neat) return render();
   change(s => { Object.assign(B.find(s, a.n.id), { x: a.x, y: a.y }); });
 }
 $('board').addEventListener('pointerdown', down);
@@ -381,7 +396,7 @@ const release = e => {
   if (!p.g) return; justPulled = true; setTimeout(() => { justPulled = false; }, 50);
   if (p.over && e.type === 'pointerup') join(p.id, p.over.dataset.id); else p.over?.classList.remove('target');
   const r = $('board').getBoundingClientRect();
-  if (!p.over && e.type === 'pointerup' && e.clientY > r.top && e.clientY < r.bottom) change(s => { Object.assign(B.find(s, p.id), { x: (e.clientX - r.left - cam.x) / cam.z - B.W / 2, y: (e.clientY - r.top - cam.y) / cam.z - B.H }); });
+  if (!neat && !p.over && e.type === 'pointerup' && e.clientY > r.top && e.clientY < r.bottom) change(s => { Object.assign(B.find(s, p.id), { x: (e.clientX - r.left - cam.x) / cam.z - B.W / 2, y: (e.clientY - r.top - cam.y) / cam.z - B.H }); });
 };
 addEventListener('pointerup', release); addEventListener('pointercancel', release);
 $('chips').addEventListener('click', e => { const c = e.target.closest('[data-id]'); if (c && !justPulled) tap(c.dataset.id); });
@@ -393,10 +408,10 @@ const submit = () => { const t = words.value; words.value = ''; grow(); speak(t)
 words.addEventListener('input', grow);
 words.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && matchMedia('(hover:hover)').matches) { e.preventDefault(); submit(); } });
 $('form').addEventListener('submit', e => { e.preventDefault(); submit(); });
-$('undo').onclick = stepBack; $('fit').onclick = fit; $('lost').onclick = whereWasI; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
+$('undo').onclick = stepBack; $('tidy').onclick = () => { if (preview) return; neat = neat ? null : B.tidy(S); $('tidy').textContent = neat ? '頭の中に戻る' : '整理して見る'; render(); home(); }; $('lost').onclick = whereWasI; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
 $('fresh').onclick = () => { change(s => Object.assign(s, B.empty())); picked = null; recent = []; tell('まっさらにしました。頭にあることを、順番を気にせずどうぞ。'); render(); fit(); words.focus(); };
-$('yes').onclick = () => { undo.push(JSON.stringify(S)); S = preview.state; preview = null; recent.push({ 本人: '（組み直し案を採用した）' }); save(); tell('この形にしました。', true); render(); show(S.focus); if (queue.length) pump(); };
-$('no').onclick = () => { preview = null; fresh = new Set(); recent.push({ 本人: '（組み直し案を採用しなかった）' }); tell('今のままにしました。'); render(); if (queue.length) pump(); };
+$('yes').onclick = () => { undo.push(JSON.stringify(S)); S = preview.state; preview = null; setTimeout(home); recent.push({ 本人: '（組み直し案を採用した）' }); save(); tell('この形にしました。', true); render(); show(S.focus); if (queue.length) pump(); };
+$('no').onclick = () => { preview = null; setTimeout(home); fresh = new Set(); recent.push({ 本人: '（組み直し案を採用しなかった）' }); tell('今のままにしました。'); render(); if (queue.length) pump(); };
 addEventListener('keydown', e => { if (e.key === 'Escape' && picked) { picked = null; render(); } if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName) && !preview) { e.preventDefault(); stepBack(); } });
 let width = 0; const ro = new ResizeObserver(() => { const w = $('board').clientWidth; if (w !== width) { width = w; home(); } }); ro.observe($('board'));
 

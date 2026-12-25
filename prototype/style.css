@@ -78,6 +78,18 @@ textarea{flex:1;resize:none;max-height:140px}
 #take{border:0;color:var(--act);padding:0 4px 0 0}
 #saved{font-size:13px;color:var(--soft);margin-left:auto;text-align:right}
 #blank{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;font-size:26px;font-weight:700;line-height:1.35;pointer-events:none}
+/* 頭の中: 今と次だけがはっきりして、あとはもや */
+#world.glide{transition:transform .45s ease}
+#world.mind .item{background:none;border:0;color:var(--ink)}
+#world.mind .item span{overflow:visible;max-height:none}
+#world.mind .haze{color:var(--soft);filter:blur(1.7px);opacity:.6}
+#world.mind .haze i{display:none}#world.mind .haze b{font-weight:400}
+#world.mind .near b{font-weight:700}
+#world.mind .next{background:var(--can);color:#14161c}#world.mind .next b{font-size:18px}
+#world.mind .here{color:var(--act);z-index:2}#world.mind .here b{font-size:27px;line-height:1.2}
+#world.mind .haze:is(.clear,.target,:hover,:focus-visible){filter:none;opacity:1;color:var(--ink)}
+#world.mind .haze.faint{opacity:.25}
+@media(prefers-reduced-motion:reduce){#world.glide{transition:none}}
 /* 引いて見るときは、名前だけを大きく */
 #world.far .item i{display:none}#world.far .item span{font-size:22px;line-height:1.12}#world.far .item{padding:4px 8px}#world.far .item.goal b{font-size:26px}
 select{font:inherit;color:inherit;background:light-dark(#fff,#1a1d26);border:1.5px solid var(--edge);border-radius:12px;min-height:44px;padding:0 8px}

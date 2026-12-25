@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { empty, clean, applyOps, status, trail, inInbox, example, find, addLink, removeNode, choices, stalled, stale, outline, W, H } from '../prototype/board.js';
+import { empty, clean, applyOps, status, trail, inInbox, example, find, addLink, removeNode, choices, stalled, stale, outline, foreground, tidy, W, H } from '../prototype/board.js';
 
 const by = (s, t) => s.nodes.find(n => n.title === t);
 const slack = { focus: 'c', ops: [
@@ -69,4 +69,16 @@ test('滞りは待ちだけ、棚卸しは5つまで。書き出しに全部の�
   assert.ok(stale(s).length <= 5);
   assert.ok(stale(s).every(n => n.kind !== 'wish'));
   for (const n of s.nodes) assert.ok(outline(s).includes(n.title));
+});
+
+test('前に見えるのは今・次・数個だけ。整理しても元の場所は変わらない', () => {
+  const s = example();
+  assert.equal(foreground(s).next.id, 'consent');
+  s.focus = 'collect';
+  assert.equal(foreground(s).next.id, 'prof');
+  assert.ok(foreground(s).near.length <= 4);
+  s.focus = null; assert.ok(foreground(s).next);
+  assert.equal(foreground(empty()).next, null);
+  const before = JSON.stringify(s); tidy(s);
+  assert.equal(JSON.stringify(s), before);
 });

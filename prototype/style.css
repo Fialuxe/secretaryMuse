@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;
  --bg:light-dark(#fff,#111318);--edge:light-dark(#b9bcc6,#4a4f5e);--line:light-dark(#6d7282,#8b92a6);
  --panel:light-dark(#fff,#111318);--ink:light-dark(#14161c,#f2f3f7);--soft:light-dark(#5c6170,#a6acbc);
- --now:#1f3fd6;--act:light-dark(#1f3fd6,#9db0ff);--can:var(--act);--oncan:light-dark(#fff,#14161c);--rest:light-dark(#f1f2f5,#1d2029);--new:light-dark(#e0401f,#ff7a5c)}
+ --now:#1f3fd6;--act:light-dark(#1f3fd6,#9db0ff);--can:var(--act);--oncan:light-dark(#fff,#14161c);--rest:light-dark(#f1f2f5,#1d2029);--new:light-dark(#0b7a4b,#5fd39a);--bad:light-dark(#c2331a,#ff7a5c)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
@@ -74,9 +74,9 @@ summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;f
 input,textarea{font:inherit;color:inherit;background:light-dark(#fff,#1a1d26);border:1.5px solid var(--edge);border-radius:12px;padding:9px 12px;min-height:44px}
 #tray{padding:8px 12px 0;flex:none}
 #chips{display:flex;gap:8px;overflow-x:auto;flex:1;scrollbar-width:thin;font-size:14px;color:var(--soft)}
-#chips button{flex:none;background:var(--can);color:var(--oncan);font-size:15px;touch-action:pan-x;user-select:none;-webkit-user-select:none}
+#chips button{flex:none;background:var(--bg);color:var(--ink);border-color:var(--line);font-size:15px;touch-action:pan-x;user-select:none;-webkit-user-select:none}
 #chips .new,#chips .here{outline:3px solid var(--new);outline-offset:-3px}
-#ghost{position:fixed;z-index:9;pointer-events:none;background:var(--can);color:var(--oncan);border:2px solid var(--edge);border-radius:12px;padding:8px 14px;font-weight:700;transform:translate(-50%,-120%)}
+#ghost{position:fixed;z-index:9;pointer-events:none;background:var(--bg);color:var(--ink);border:2px solid var(--edge);border-radius:12px;padding:8px 14px;font-weight:700;transform:translate(-50%,-120%)}
 /* 言葉は地図の上に一言だけ浮かべる */
 #say{position:absolute;left:12px;right:12px;bottom:8px;margin:auto;width:fit-content;max-width:min(560px,calc(100% - 24px));max-height:60%;overflow:auto;background:var(--ink);color:var(--bg);border-radius:14px;padding:6px 6px 6px 14px;font-size:15px;line-height:1.4;display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;cursor:default;touch-action:auto}
 #say.one{flex-wrap:nowrap}#say.one button{white-space:nowrap}#say.one .acts{flex:none}#say>span{flex:0 1 auto;margin-right:8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -91,7 +91,7 @@ form{display:flex;gap:8px;align-items:flex-end;margin:0;padding:8px 12px max(8px
 #box{padding:0 12px;font-weight:400;color:var(--soft)}#box.new{border-color:var(--new);color:var(--new)}
 textarea{flex:1;resize:none;max-height:140px}
 #mic[aria-pressed=true]{background:var(--ink);color:var(--panel)}
-#saved{display:block;font-size:13px;color:var(--new);padding:0 12px 8px;text-align:center}#saved:empty{display:none}
+#saved{display:block;font-size:13px;color:var(--bad);padding:0 12px 8px;text-align:center}#saved:empty{display:none}
 #blank{position:absolute;inset:0;display:grid;place-content:center;text-align:center;margin:0;font-size:24px;font-weight:700;line-height:1.4;white-space:pre-line;padding:0 24px;pointer-events:none}
 /* 頭の中: 今と次だけがはっきりして、あとはもや */
 #world.glide{transition:transform .45s ease}
@@ -111,3 +111,5 @@ select{font:inherit;color:inherit;background:light-dark(#fff,#1a1d26);border:1.5
 #chips .wish{background:none;color:var(--ink);border-style:dashed}
 /* 中に考えを持つものは、重なって見える */
 .item.many::before{content:"";position:absolute;inset:7px -7px -7px 7px;border:2px solid var(--edge);border-left:0;border-top:0;border-radius:22px}
+#fig .leaf.loose1{border:1.5px solid var(--line)}
+#box.off{display:none}

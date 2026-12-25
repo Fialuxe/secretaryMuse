@@ -135,3 +135,15 @@ test('やめたものは、中身の待ちごと外せる。中身があれば�
   assert.ok(!r.state.nodes.some(n => ['ethics', 'approve', 'consent', 'reward'].includes(n.id)));
   assert.ok(applyOps(example(), { ops: [{ op: 'remove', id: 'ethics' }] }).state.nodes.some(n => n.id === 'approve'));
 });
+
+test('「先週頼んだ」は、待ちの日数に入る', () => {
+  const n = applyOps(empty(), { ops: [{ op: 'add', title: '返事', kind: 'wait', days: 7 }] }).state.nodes[0];
+  assert.equal(B.idleDays(n), 7);
+});
+
+test('全体の形: 中身どうしの待ちも、包みの上下に出る。待ち合っても止まらない', () => {
+  const s = clean({ v: 2, nodes: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B' }, { id: 'a1', title: '1', in: 'a' }, { id: 'a2', title: '2', in: 'a' }, { id: 'b1', title: '3', in: 'b' }, { id: 'b2', title: '4', in: 'b' }], links: [{ from: 'a1', to: 'b1' }] });
+  assert.deepEqual(B.shape(s).map(r => names(r.items).join()), ['A', 'B']);
+  s.links.push({ from: 'b2', to: 'a2', sure: true });
+  assert.deepEqual(B.shape(s).map(r => names(r.items).join()), ['A,B']);
+});

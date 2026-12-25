@@ -100,7 +100,7 @@ const ask = (reply, acts, draft) => tell(reply, false, '', acts, draft);
 /* ---------- 迎える・確かめる・選ぶ ---------- */
 function greet() {
   if (line) return;
-  if (S.example) return ask('これは例です。', [act_('自分の頭の中を出す', wipe)]);
+  if (S.example) return ask('話すとこうなる、という例です。', [act_('自分の頭の中を出す', wipe)]);
   if (!ready) return;
   const away = S.seen ? B.idleDays({ touched: S.seen }) : 0, here = B.find(S, S.focus), old = B.stale(S), wait = B.stalled(S)[0];
   const go = here ? [act_('続きから', () => { home(); tell(`「${here.title}」の続きをどうぞ。`); $('words').focus(); })] : [];
@@ -185,7 +185,7 @@ async function pump() {
   busy = true; failed = '';
   const words = queue.splice(0).join('\n');
   if (preview && preview.words) recent.push({ メモ: '前の組み直し案はまだ採用していない' });
-  preview = null; tell('つないでいます', false, words); render();
+  preview = null; tell(`「${words.replace(/\s+/g, ' ')}」をつないでいます`, false, words); render();
   try {
     if (!sample) { drop(words); return; }
     const ask = async more => { const a = await limit(sample.json(buildPrompt(S, words, recent) + more, { cache: false }), 90000); if (!a || typeof a !== 'object') throw 0; return a; };
@@ -199,10 +199,17 @@ async function pump() {
       tell(reply, false, words); render();
     } else {
       undo.push(JSON.stringify(S));
-      S = r.state; const now = B.find(S, S.focus); if (now) now.said = words.replace(/\s+/g, ' ').slice(-120);
-      fresh = new Set(r.changed); save();
-      tell(reply, r.changed.length > 0, words); render(); home();
-      if (S.at && r.changed.some(id => B.find(S, id).done)) askWhole(S.at);
+      const old = S, kept = !B.find(S, S.at) && S.at !== null ? null : level().filter(n => !B.isDone(S, n));
+      S = r.state; const now = B.find(S, S.focus);
+      // 地図が変わらない一言（愚痴や疲れた）は、後で読み返さない
+      if (now && r.changed.length) now.said = words.replace(/\s+/g, ' ').slice(-120);
+      fresh = new Set(r.changed);
+      // 話しただけで、見ていた景色を消さない。中に増えたときは包みの方を示し、入るかは本人が決める
+      const stay = now && kept?.length > 1 && B.around(S, now.id).find(n => n.in === old.at);
+      if (stay) { S.at = old.at; S.focus = stay.id; if (r.changed.length) stay.said = now.said; fresh.add(stay.id); }
+      save();
+      tell(reply, r.changed.length > 0, words, stay ? [act_('中を見る', () => enter(stay.id))] : []); render(); home();
+      for (const id of r.changed) { const n = B.find(S, id); if (n.done && !B.find(old, id)?.done && n.in && askWhole(n.in)) break; }
     }
   } catch (e) {
     if (e?.code === 'not_granted') sample = null;
@@ -217,16 +224,14 @@ function drop(words) {
   undo.push(JSON.stringify(S)); S = r.state; fresh = new Set(r.changed); failed = ''; save();
   tell('そのまま置きました。ほかの考えに重ねるか、話すとつながります。', true); render();
 }
+// 迷ったときの答えは、文章ではなく、いまここに印のついた全体の図
 function whereWasI() {
-  const t = B.trail(S), here = t.at(-1);
+  const here = B.find(S, S.focus) ?? B.find(S, S.at);
   if (!here) return tell('まだ話の途中のものはありません。思いついたことからどうぞ。');
-  const back = t.at(-2);
-  tell(t.length > 2 ? `「${t[0].title}」の話から${t.slice(1, -1).map(n => `「${n.title}」`).join('、')}と進んで、今は「${here.title}」です。`
-    : back ? `「${back.title}」の話から、今は「${here.title}」です。` : `「${here.title}」の話をしています。`);
-  if (here.said) line.reply += `最後に「${here.said}」と言っていました。`;
-  line.acts = [...(back ? [act_(`「${back.title}」に戻る`, () => goTo(back.id))] : []),
-    ...S.later.map(id => B.find(S, id)).filter(n => n && !B.isDone(S, n) && n !== back).slice(0, 3).map(n => act_(n.title, () => goTo(n.id), '話しかけのまま'))];
-  renderSay(); home();
+  picked = null; whole = true; opened.clear();
+  const last = here.said.length > 45 ? '…' + here.said.slice(-45) : here.said;
+  tell(last ? `最後に「${last}」と言っていました。` : `今は「${here.title}」の話です。`); render();
+  if (here.said) $('say').querySelector('span').classList.add('all');
 }
 // 考えに移る。中身があれば、その中の「今」に降りる
 function goTo(id) {
@@ -234,7 +239,7 @@ function goTo(id) {
   const from = S.focus;
   visit(s => { s.later = s.later.filter(x => x !== id); if (from && from !== id && !B.isDone(s, B.find(s, from)) && !s.later.includes(from)) s.later.push(from); s.focus = id; dive(s, id); });
   const n = B.find(S, S.focus) ?? B.find(S, id);
-  tell(n.said ? `前は「${n.said}」と言っていました。` : `「${n.title}」の話です。`);
+  tell(n.said && B.idleDays(n) ? `前は「${n.said}」と言っていました。` : `「${n.title}」の話です。`);
 }
 function dive(s, id) {
   const kids = B.inside(s, id); if (!kids.length) return;
@@ -260,13 +265,18 @@ function sub(s, n, st) {
   // 枝をまたいで待っているときは、線ではなく言葉で出す
   if (st === 'rest') { const b = B.blockers(s, n).find(m => m.in !== n.in || !B.inside(s, s.at).includes(m)); if (b) return `「${b.title}」待ち`; }
   const kids = B.inside(s, n.id).filter(k => !B.isDone(s, k)).length;
+  if (kids && st !== 'rest') {
+    const deep = B.below(s, n.id).filter(k => !B.inside(s, k.id).length), wait = deep.find(k => B.status(s, k) === 'wait');
+    if (deep.some(k => B.status(s, k) === 'ready')) return '中に今できること';
+    if (wait) return '中で' + sub(s, wait, 'wait');
+  }
   return kids ? `中に${kids}つ` : st === 'ready' ? '今できる' : '';
 }
 function render() {
   const held = document.activeElement?.dataset?.id, front = B.foreground(S), showAll = whole || !!preview;
   $('pieces').replaceChildren(...level().map(n => {
     const st = B.status(S, n);
-    const b = el('button', { className: 'item ' + st }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: [S.focus === n.id && 'いまここ', n === front.next && st === 'rest' ? 'その次' : sub(S, n, st)].filter(Boolean).join('・') })));
+    const b = el('button', { className: 'item ' + st }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: [S.focus === n.id && 'いまここ', n === front.next && st === 'rest' && !sub(S, n, st).startsWith('「') ? 'その次' : sub(S, n, st)].filter(Boolean).join('・') })));
     b.dataset.id = n.id;
     for (const [c, on] of [['here', S.focus === n.id], ['next', n === front.next], ['near', front.near.includes(n)], ['new', fresh.has(n.id)], ['target', picked === n.id],
       ['many', B.inside(S, n.id).length], ['long', n.title.length > 9], ['haze', S.focus !== n.id && !front.near.includes(n)], ['clear', fresh.has(n.id)]]) b.classList.toggle(c, !!on);
@@ -277,8 +287,9 @@ function render() {
   const box = S.nodes.filter(n => B.inInbox(S, n) && !tucked(n)).sort((a, b) => (a.kind === 'wish') - (b.kind === 'wish'));
   $('box').hidden = !box.length; $('box').textContent = `つなぐ前 ${box.length}`; $('box').classList.toggle('new', box.some(n => fresh.has(n.id)));
   if (!box.length) trayOpen = false;
-  $('tray').hidden = !trayOpen || showAll || (!!picked && !joining); $('box').setAttribute('aria-expanded', trayOpen);
-  $('form').hidden = !!picked && !joining;
+  $('tray').hidden = !trayOpen || showAll || !!picked; $('box').setAttribute('aria-expanded', trayOpen);
+  $('form').hidden = joining; $('box').classList.toggle('off', !!picked);
+  $('words').placeholder = picked ? 'これについて話す' : '思いついたまま';
   $('chips').replaceChildren(...box.map(n => {
     const b = el('button', { textContent: (n.done ? '済 ' : n.kind === 'wish' ? 'いつか：' : '') + n.title, className: (n.kind === 'wish' ? 'wish ' : '') + (fresh.has(n.id) ? 'new' : '') });
     b.dataset.id = n.id; return b;
@@ -295,6 +306,7 @@ function render() {
   }));
   $('crumbs').scrollLeft = 1e5;
   $('whole').hidden = !showAll; if (showAll) renderWhole();
+  $('lost').textContent = whole ? '戻る' : '何の話だっけ？';
   $('tidy').textContent = whole ? '頭の中に戻る' : '全体を見る';
   $('undo').disabled = !undo.length || !!preview;
   renderSheet(); renderSay();
@@ -316,11 +328,12 @@ function drawWhole(tight) {
   // 今いる所・今できること・待ち・変わる所が中にあれば、たたまない
   const live = n => B.inside(s, n.id).some(k => here(k) || changed(k) || (!preview && ['ready', 'wait', 'check'].includes(B.status(s, k))) || live(k));
   const word = n => {
+    if (B.inInbox(s, n)) return n.kind === 'wish' ? 'いつか' : '';
     const st = B.status(s, n), far = st === 'rest' && s.links.find(l => l.to === n.id && B.find(s, l.from).in !== n.in && !B.isDone(s, B.find(s, l.from)));
     return [here(n) && 'いまここ', st === 'ready' ? '今できる' : far ? `「${B.find(s, far.from).title}」待ち` : ['wait', 'check', 'wish'].includes(st) ? sub(s, n, st) : ''].filter(Boolean).join('・');
   };
   const mark = (e, n) => { e.dataset.n = n.id; e.classList.toggle('new', changed(n)); e.classList.toggle('here', here(n)); return e; };
-  const leaf = (n, cls = '', say = word(n), act = () => go(n)) => mark(el('button', { className: `leaf ${B.status(s, n)} ${cls}`, onclick: act }, el('b', { textContent: n.title }), ...(say ? [el('i', { textContent: say })] : [])), n);
+  const leaf = (n, cls = '', say = word(n), act = () => go(n)) => mark(el('button', { className: `leaf ${B.inInbox(s, n) && !n.done ? 'loose1' : B.status(s, n)} ${cls}`, onclick: act }, el('b', { textContent: n.title }), ...(say ? [el('i', { textContent: say })] : [])), n);
   const part = n => {
     const kids = B.inside(s, n.id);
     if (!kids.length || B.isDone(s, n)) return leaf(n, kids.length ? 'fold' : '');
@@ -364,7 +377,7 @@ function lines() {
     const a = on.get(l.from), b = on.get(l.to);
     // 線は今の考えの周りにだけ見える
     if (!a || !b || (a.id !== S.focus && b.id !== S.focus && S.focus && !(fresh.has(a.id) && fresh.has(b.id)))) continue;
-    const x1 = a.x + B.W / 2, y1 = a.y + 2, x2 = b.x + B.W / 2, y2 = b.y + B.H + 9, k = Math.max(30, Math.abs(y1 - y2) / 2);
+    const x1 = a.x + B.W / 2, y1 = a.y + 2, x2 = b.x + B.W / 2, y2 = b.y + B.H + 9, k = y1 > y2 ? Math.max(5, (y1 - y2) / 2) : 30;
     out.push(`<path class="${l.sure ? '' : 'guess'}" d="M${x1} ${y1}C${x1} ${y1 - k} ${x2} ${y2 + k} ${x2} ${y2}"/><path class="tip" d="M${x2} ${y2 - 9}l7 12h-14z"/>`);
   }
   $('lines').innerHTML = out.join('');
@@ -407,7 +420,6 @@ function renderSheet() {
   box.replaceChildren(el('div', { className: 'row' }, title, act('閉じる', () => { picked = null; render(); })),
     el('div', { className: 'row' },
       act(n.done ? '終わっていない' : '終わった', () => { if (n.done) change(() => { Object.assign(me(), { done: false, touched: Date.now() }); }); else { picked = null; finish(n.id); } }),
-      ...(S.at === n.id ? [] : [act('ここから話す', () => { picked = null; goTo(n.id); $('words').focus(); })]),
       ...(S.at === n.id ? [] : [act('つなげる', () => { joining = true; render(); }), ...(kids ? [] : [act('中を分ける', () => enter(n.id))])])),
     el('details', { open: more, ontoggle: e => { more = e.target.open; } }, el('summary', { textContent: 'つながりと種類' }),
       el('div', { className: 'row' }, kind, ...(n.in ? [act('ひとつ外に出す', () => { picked = null; putIn(n.id, B.find(S, n.in).in); })] : []),
@@ -525,11 +537,11 @@ $('box').onclick = () => { trayOpen = !trayOpen; render(); };
 $('menu').addEventListener('click', e => { if (e.target.closest('button')) $('menu').open = false; });
 addEventListener('pointerdown', e => { if (!e.target.closest('#menu')) $('menu').open = false; });
 const grow = () => { words.style.height = 'auto'; words.style.height = Math.min(140, words.scrollHeight + 3) + 'px'; };
-const submit = () => { const t = words.value; words.value = ''; grow(); speak(t); };
+const submit = () => { const t = words.value; words.value = ''; if (t.trim() && picked && B.find(S, picked)) { if (picked !== S.at) S.focus = picked; picked = null; } grow(); speak(t); };
 words.addEventListener('input', grow);
 words.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && matchMedia('(hover:hover)').matches) { e.preventDefault(); submit(); } });
 $('form').addEventListener('submit', e => { e.preventDefault(); submit(); });
-$('undo').onclick = stepBack; $('tidy').onclick = () => { if (preview) return; whole = !whole; opened.clear(); picked = null; render(); }; $('lost').onclick = whereWasI; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
+$('undo').onclick = stepBack; $('tidy').onclick = () => { if (preview) return; whole = !whole; opened.clear(); picked = null; render(); }; $('lost').onclick = () => { if (preview) return; if (!whole) return whereWasI(); whole = false; hush(); render(); home(); }; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
 $('fresh').onclick = wipe;
 function wipe() { change(s => Object.assign(s, B.empty(), { seen: Date.now() })); picked = null; recent = []; tell('まっさらにしました。頭にあることを、順番を気にせずどうぞ。'); render(); home(); words.focus(); }
 function accept() { undo.push(JSON.stringify(S)); S = preview.state; preview = null; setTimeout(home); recent.push({ 本人: '（組み直し案を採用した）' }); save(); tell('この形にしました。', true); render(); show(S.focus); if (queue.length) pump(); }

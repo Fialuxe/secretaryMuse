@@ -18,6 +18,7 @@ const RULES = `あなたは、人が頭の中で考えていることのつな�
 - kind: task=自分がやること / wait=相手の返事や承認など自分では進められないこと / wish=「いつかやりたい」こと。wish は本人が動き出すまで link しない。
 - light: 数分で済むと言われたか、短い連絡のように明らかに軽いものだけ true。
 - 「Xさんに送って、返事が来たらYをやる」は task「Xさんに送る」→ wait「Xさんの返事」→ task「Y」の3つを同じ in に。
+- days: もう何日か前に頼んだ・始めたと言われたら、その日数。「先週頼んだ」なら 7。言われなければ省く。
 - sure: 本人が順番を口にしたら true、あなたの推測なら false。
 - via: その話題がどの考えの話から出てきたか。
 - focus: 話し終えた時点で本人の頭がある考え。包むものではなく、いちばん内側のもの。later: 話しかけのまま残った考えのid一覧（既存の分も含めて全部返す）。
@@ -35,7 +36,7 @@ const RULES = `あなたは、人が頭の中で考えていることのつな�
 
 JSONだけを返す:
 {"reply":"...","propose":false,"focus":"id","later":["id"],"ops":[
-{"op":"add","id":"new1","title":"...","kind":"task","who":"","light":false,"in":"id","via":"id"},
+{"op":"add","id":"new1","title":"...","kind":"task","who":"","light":false,"done":false,"days":0,"in":"id","via":"id"},
 {"op":"move","id":"id","in":"id"},
 {"op":"link","from":"id","to":"id","sure":true},
 {"op":"unlink","from":"id","to":"id"},

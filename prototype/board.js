@@ -222,7 +222,12 @@ const sameWork = t => t.replace(/第?\s*[0-9０-９一二三四五六七八九�
 export function shape(s, id = null) {
   const kids = inside(s, id).filter(n => !inInbox(s, n)), deep = new Map();
   const pre = n => s.links.filter(l => l.to === n.id).map(l => kids.find(k => k.id === l.from)).filter(Boolean);
-  const depth = n => { if (!deep.has(n)) deep.set(n, Math.max(0, ...pre(n).map(p => depth(p) + 1))); return deep.get(n); };
+  // 中身どうしの待ちも、包みの上下に反映する。互いに待ち合う枝は、上下を決めない
+  const up = i => { let n = find(s, i); while (n && !kids.includes(n)) n = find(s, n.in); return n; };
+  const lifted = s.links.map(l => [up(l.from), up(l.to)]).filter(([a, b]) => a && b && a !== b);
+  const reach = (a, b, seen = new Set()) => a === b || (!seen.has(a) && !!seen.add(a) && lifted.some(([x, y]) => x === a && reach(y, b, seen)));
+  const below_ = n => uniq([...pre(n), ...lifted.filter(([a, b]) => b === n && !reach(b, a)).map(([a]) => a)]);
+  const depth = n => { if (!deep.has(n)) { deep.set(n, 0); deep.set(n, Math.max(0, ...below_(n).map(p => depth(p) + 1))); } return deep.get(n); };
   const rows = [];
   for (const n of kids) (rows[depth(n)] ??= []).push(n);
   const work = rows.map(r => r.length === 1 && !inside(s, r[0].id).length ? sameWork(r[0].title) : null);
@@ -286,11 +291,11 @@ export function applyOps(state, answer, now = Date.now()) {
   const named = v => { const m = typeof v === 'string' ? s.nodes.filter(n => n.title === v.trim()) : []; return m.length === 1 ? m[0].id : null; };
   const id = v => ids.get(v) ?? (find(s, v) ? v : named(v)), lost = [];
   const each = (op, fn) => { for (const o of ops) if (o.op === op) fn(o); };
-  const adds = [];
+  const adds = [], since = o => now - Math.min(365, Math.max(0, num(o.days) ?? 0)) * DAY; // 「先週頼んだ」なら、待ちはそこから数える
   each('add', o => {
     const title = text(o.title, 80); if (!title) return;
     const n = { id: newId(), title, kind: KINDS.includes(o.kind) ? o.kind : 'task', who: text(o.who, 40), in: null, via: null,
-      done: !!o.done, light: !!o.light, said: '', x: null, y: null, touched: now };
+      done: !!o.done, light: !!o.light, said: '', x: null, y: null, touched: since(o) };
     if (o.id) ids.set(o.id, n.id);
     s.nodes.push(n); changed.add(n.id); adds.push([n, o]);
   });
@@ -316,7 +321,7 @@ export function applyOps(state, answer, now = Date.now()) {
     if (typeof o.who === 'string') n.who = text(o.who, 40);
     if (typeof o.light === 'boolean') n.light = o.light;
     if (typeof o.done === 'boolean') { n.done = o.done; if (!n.done) reopen(s, n.id); }
-    n.touched = now; changed.add(n.id);
+    n.touched = since(o); changed.add(n.id);
   });
   if (id(answer?.focus)) s.focus = id(answer.focus);
   settle(s);

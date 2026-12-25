@@ -115,3 +115,23 @@ test('全体の形: 同時にできるものは同じ段、繰り返しは回ご
   assert.deepEqual(rows('ethics'), ['同意書を作る', '申請する', '承認が下りる']);
   assert.deepEqual(B.shape(empty()), []);
 });
+
+test('行き先を見失ったら黙って外に置かず、知らせる。題名で分かるなら補う', () => {
+  const s = applyOps(empty(), { ops: [{ op: 'add', id: 'p', title: '卒業論文' }] });
+  const paper = s.state.nodes[0].id;
+  assert.equal(s.ops[0].id, paper); // 記録には仮の番号を残さない
+  assert.deepEqual(s.lost, []);
+  const bad = applyOps(s.state, { ops: [{ op: 'add', title: '書く', in: 'p' }, { op: 'link', from: 'p', to: 'zz' }] });
+  assert.deepEqual(bad.lost, ['書く', '']); // 番号は人に見せない
+  const ok = applyOps(s.state, { ops: [{ op: 'add', title: '書く', in: '卒業論文' }] });
+  assert.deepEqual(ok.lost, []); assert.equal(ok.state.nodes[1].in, paper);
+  const loop = applyOps(ok.state, { ops: [{ op: 'move', id: '卒業論文', in: '書く' }] });
+  assert.deepEqual(loop.lost, ['卒業論文']);
+});
+
+test('やめたものは、中身の待ちごと外せる。中身があれば提案にする', () => {
+  const r = applyOps(example(), { ops: [{ op: 'remove', id: 'ethics', deep: true }] });
+  assert.equal(r.propose, true);
+  assert.ok(!r.state.nodes.some(n => ['ethics', 'approve', 'consent', 'reward'].includes(n.id)));
+  assert.ok(applyOps(example(), { ops: [{ op: 'remove', id: 'ethics' }] }).state.nodes.some(n => n.id === 'approve'));
+});

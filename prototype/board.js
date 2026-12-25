@@ -282,7 +282,9 @@ export function place(s) {
 export function applyOps(state, answer, now = Date.now()) {
   const s = structuredClone(state), ids = new Map(), changed = new Set();
   const ops = (Array.isArray(answer?.ops) ? answer.ops : []).filter(o => o && typeof o === 'object').slice(0, 80);
-  const id = v => ids.get(v) ?? (find(s, v) ? v : null);
+  // 番号で見つからなければ、同じ題名が1つだけあるときに限りそれとみなす
+  const named = v => { const m = typeof v === 'string' ? s.nodes.filter(n => n.title === v.trim()) : []; return m.length === 1 ? m[0].id : null; };
+  const id = v => ids.get(v) ?? (find(s, v) ? v : named(v)), lost = [];
   const each = (op, fn) => { for (const o of ops) if (o.op === op) fn(o); };
   const adds = [];
   each('add', o => {
@@ -298,13 +300,15 @@ export function applyOps(state, answer, now = Date.now()) {
     s.links = s.links.filter(l => !(l.from === a && l.to === b));
     if (s.links.length < was) { broken++; changed.add(a).add(b); }
   });
-  for (const [n, o] of adds) { if (id(o.in)) moveInto(s, n.id, id(o.in)); const v = id(o.via); if (v && v !== n.id) n.via = v; if (!n.done) reopen(s, n.id); }
+  for (const [n, o] of adds) { if (o.in && !(id(o.in) && moveInto(s, n.id, id(o.in)))) lost.push(n.title); const v = id(o.via); if (v && v !== n.id) n.via = v; if (!n.done) reopen(s, n.id); }
   each('move', o => {
     const n = find(s, id(o.id)), into = o.in === null || o.in === '' ? null : id(o.in);
-    if (n && n.in !== into && (into || !o.in) && moveInto(s, n.id, into)) { moved++; changed.add(n.id); if (!n.done) reopen(s, n.id); }
+    if (!n || (o.in && !into)) { lost.push(n?.title ?? ''); return; }
+    if (n.in !== into && !moveInto(structuredClone(s), n.id, into)) lost.push(n.title);
+    if (n.in !== into && moveInto(s, n.id, into)) { moved++; changed.add(n.id); if (!n.done) reopen(s, n.id); }
   });
-  each('remove', o => { if (id(o.id)) { broken++; removeNode(s, id(o.id)); } });
-  each('link', o => { const a = id(o.from), b = id(o.to); if (a && b && addLink(s, a, b, o.sure === true)) changed.add(a).add(b); });
+  each('remove', o => { const x = id(o.id); if (x) { broken += 1 + (o.deep === true ? inside(s, x).length : 0); removeNode(s, x, o.deep === true); } });
+  each('link', o => { const a = id(o.from), b = id(o.to); if (a && b && addLink(s, a, b, o.sure === true)) changed.add(a).add(b); else if (!s.links.some(l => l.from === a && l.to === b)) lost.push(find(s, b)?.title ?? find(s, a)?.title ?? ''); });
   each('update', o => {
     const n = find(s, id(o.id)); if (!n) return;
     if (text(o.title, 80)) n.title = text(o.title, 80);
@@ -321,7 +325,9 @@ export function applyOps(state, answer, now = Date.now()) {
   place(s);
   // つなぎ先のない考えに頭があっても、地図は今いた階のままにする
   if (s.focus && inInbox(s, find(s, s.focus))) { s.focus = find(s, state.focus)?.id ?? null; s.at = find(s, state.at)?.id ?? null; settle(s); }
-  return { state: s, changed: [...changed].filter(x => find(s, x)), propose: answer?.propose === true || broken >= 2 || broken + moved >= 3 };
+  // 次の会話に渡す記録。仮の番号を残すと、AIが使い回して行き先を見失う
+  const ops_ = ops.map(o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, ['id', 'in', 'via', 'from', 'to'].includes(k) ? id(v) ?? v : v])));
+  return { ops: ops_, lost: uniq(lost), state: s, changed: [...changed].filter(x => find(s, x)), propose: answer?.propose === true || broken >= 2 || broken + moved >= 3 };
 }
 
 const ago = d => Date.now() - d * DAY;

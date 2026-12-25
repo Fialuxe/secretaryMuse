@@ -163,6 +163,9 @@ function finish(id) {
   fresh = new Set(opened.map(n => n.id)); render(); home();
   if (askWhole(B.find(S, id).in)) return;
   tell(`「${title}」が終わりました。${opened.slice(0, 2).map(n => B.status(S, n) === 'wait' ? `「${n.title}」は相手の番です。` : `「${n.title}」に進めます。`).join('')}`, true);
+  // この階が待ちだけになったら、よそで今できることを1つだけ見せる
+  const other = B.choices(S, 'mid')[0]?.node;
+  if (other && !B.inside(S, S.at).some(n => B.status(S, n) === 'ready')) { line.acts = [act_(`今できるのは「${other.title}」`, () => goTo(other.id))]; renderSay(); }
 }
 // 中身が全部終わっても、包むものが終わりとは限らない。続きは後から生まれるので、本人に聞く
 function askWhole(id) {
@@ -185,10 +188,12 @@ async function pump() {
   preview = null; tell('つないでいます', false, words); render();
   try {
     if (!sample) { drop(words); return; }
-    const answer = await limit(sample.json(buildPrompt(S, words, recent), { cache: false }), 90000);
-    if (!answer || typeof answer !== 'object') throw 0;
-    const r = B.applyOps(S, answer), reply = String(answer.reply ?? '').slice(0, 400) || '置きました。';
-    recent.push({ 本人: words, あなた: reply, ops: r.propose ? '提案のみ' : answer.ops }); recent = recent.slice(-8);
+    const ask = async more => { const a = await limit(sample.json(buildPrompt(S, words, recent) + more, { cache: false }), 90000); if (!a || typeof a !== 'object') throw 0; return a; };
+    let answer = await ask(''), r = B.applyOps(S, answer);
+    // 行き先を見失ったら一度だけやり直す。それでもだめなら、つながったふりをしない
+    if (r.lost.length) try { const again = await ask(`\n\n前の答えは ${JSON.stringify(r.lost)} の in / from / to が見つからないか、輪になるため置けなかった。地図にある id か、この答えの add で付けた id だけを使い、全体を答え直す。`), q = B.applyOps(S, again); if (q.lost.length < r.lost.length) [answer, r] = [again, q]; } catch {}
+    const name = r.lost.find(Boolean), reply = r.lost.length ? `${name ? `「${name}」は、` : ''}うまくつなげませんでした。どこに入りますか？` : String(answer.reply ?? '').slice(0, 400) || '置きました。';
+    recent.push({ 本人: words, あなた: reply, ops: r.propose ? '提案のみ' : r.ops }); recent = recent.slice(-8);
     if (r.propose && r.changed.length + S.nodes.length > 0) {
       preview = { state: r.state, words }; fresh = new Set(r.changed);
       tell(reply, false, words); render();
@@ -261,10 +266,10 @@ function render() {
   const held = document.activeElement?.dataset?.id, front = B.foreground(S), showAll = whole || !!preview;
   $('pieces').replaceChildren(...level().map(n => {
     const st = B.status(S, n);
-    const b = el('button', { className: 'item ' + st }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: n === front.next && st === 'rest' ? 'その次' : sub(S, n, st) })));
+    const b = el('button', { className: 'item ' + st }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: [S.focus === n.id && 'いまここ', n === front.next && st === 'rest' ? 'その次' : sub(S, n, st)].filter(Boolean).join('・') })));
     b.dataset.id = n.id;
     for (const [c, on] of [['here', S.focus === n.id], ['next', n === front.next], ['near', front.near.includes(n)], ['new', fresh.has(n.id)], ['target', picked === n.id],
-      ['many', B.inside(S, n.id).length], ['haze', S.focus !== n.id && !front.near.includes(n)], ['clear', fresh.has(n.id)]]) b.classList.toggle(c, !!on);
+      ['many', B.inside(S, n.id).length], ['long', n.title.length > 9], ['haze', S.focus !== n.id && !front.near.includes(n)], ['clear', fresh.has(n.id)]]) b.classList.toggle(c, !!on);
     b.style.transform = `translate(${n.x}px,${n.y}px)`;
     return b;
   }));
@@ -295,50 +300,62 @@ function render() {
   renderSheet(); renderSay();
   if (held) document.querySelector(`[data-id="${CSS.escape(held)}"]`)?.focus({ preventScroll: true });
 }
-// 全体の形。入れ子は囲い、順番は下から上、同時にできるものは横、繰り返しは回ごとの段
+// 全体の形。入れ子は囲い、順番は下から上、同時にできるものは横、繰り返しは回ごとの段。
+// 文字は縮めない。1画面に収まらないときは、今に関係のないまとまりをたたむ
+const opened = new Set();
 function renderWhole() {
-  const s = view(), box = $('whole');
-  const changed = n => { const o = B.find(S, n.id); return !o || o.title !== n.title || o.in !== n.in || o.done !== n.done || o.kind !== n.kind || links(S, n) !== links(s, n); };
+  drawWhole(false);
+  if ($('fig').offsetHeight > $('whole').clientHeight - 84) drawWhole(true);
+  ($('fig').querySelector('.new') ?? $('fig').querySelector('.here'))?.scrollIntoView({ block: 'center' });
+}
+function drawWhole(tight) {
+  const s = view(), box = $('whole'), stacks = [];
+  const changed = n => { const o = B.find(S, n.id); return !!preview && !!B.find(s, n.id) && (!o || o.title !== n.title || o.in !== n.in || o.done !== n.done || o.kind !== n.kind || links(S, n) !== links(s, n)); };
+  const here = n => !preview && S.focus === n.id;
   const go = n => { if (preview) return; whole = false; if (B.inInbox(S, n)) { trayOpen = true; picked = n.id; render(); } else goTo(n.id); };
-  const leaf = (n, cls = '') => {
-    const st = B.status(s, n), wait = st === 'wait' ? sub(s, n, st) : '';
-    const b = el('button', { className: `leaf ${st} ${cls}`, onclick: () => go(n) }, el('b', { textContent: n.title }), ...(wait ? [el('i', { textContent: wait })] : []));
-    b.dataset.n = n.id; b.classList.toggle('new', !!preview && !cls && changed(n)); b.classList.toggle('here', !preview && S.focus === n.id);
-    return b;
+  // 今いる所・今できること・待ち・変わる所が中にあれば、たたまない
+  const live = n => B.inside(s, n.id).some(k => here(k) || changed(k) || (!preview && ['ready', 'wait', 'check'].includes(B.status(s, k))) || live(k));
+  const word = n => {
+    const st = B.status(s, n), far = st === 'rest' && s.links.find(l => l.to === n.id && B.find(s, l.from).in !== n.in && !B.isDone(s, B.find(s, l.from)));
+    return [here(n) && 'いまここ', st === 'ready' ? '今できる' : far ? `「${B.find(s, far.from).title}」待ち` : ['wait', 'check', 'wish'].includes(st) ? sub(s, n, st) : ''].filter(Boolean).join('・');
   };
+  const mark = (e, n) => { e.dataset.n = n.id; e.classList.toggle('new', changed(n)); e.classList.toggle('here', here(n)); return e; };
+  const leaf = (n, cls = '', say = word(n), act = () => go(n)) => mark(el('button', { className: `leaf ${B.status(s, n)} ${cls}`, onclick: act }, el('b', { textContent: n.title }), ...(say ? [el('i', { textContent: say })] : [])), n);
   const part = n => {
-    const rows = B.shape(s, n.id);
-    if (!rows.length || B.isDone(s, n)) return leaf(n); // 終わったまとまりは、たたむ
-    const st = B.status(s, n), d = el('div', { className: `part ${st}` }, el('button', { className: 'name', textContent: n.title, onclick: () => go(n) }), stack(rows));
-    d.dataset.n = n.id; d.classList.toggle('new', !!preview && changed(n));
-    return d;
+    const kids = B.inside(s, n.id);
+    if (!kids.length || B.isDone(s, n)) return leaf(n, kids.length ? 'fold' : '');
+    if (tight && !live(n) && !opened.has(n.id)) return leaf(n, 'fold', `中に${kids.filter(k => !B.isDone(s, k)).length}つ`, () => { opened.add(n.id); drawWhole(true); });
+    const w = word(n);
+    return mark(el('div', { className: `part ${B.status(s, n)}` }, el('button', { className: 'name', onclick: () => go(n) }, el('b', { textContent: n.title }), ...(w ? [el('i', { textContent: w })] : [])), stack(B.shape(s, n.id))), n);
   };
-  const stack = rows => el('div', { className: 'stack' }, ...rows.map(r => {
-    const e = el('div', { className: 'layer' + (r.round ? ' round' : '') }, ...(r.round ? [el('small', { textContent: `${r.round}回目` })] : []), ...r.items.map(part));
-    if (r.round) e.style.gridTemplateColumns = `auto repeat(${r.of}, 1fr)`;
-    return e;
-  }));
+  const stack = rows => {
+    const past = rows.filter(r => r.round && r.items.every(n => B.isDone(s, n))), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true');
+    const e = el('div', { className: 'stack' }, ...rows.map(r => {
+      if (tight && past.includes(r)) return r === past.at(-1) ? el('small', { textContent: `${past.length > 1 ? '1〜' : ''}${r.round}回目 終わった` }) : null;
+      const l = el('div', { className: 'layer' + (r.round ? ' round' : '') }, ...(r.round ? [el('small', { textContent: `${r.round}回目` })] : []), ...r.items.map(part));
+      if (r.round) l.style.gridTemplateColumns = `auto repeat(${r.of}, 1fr)`;
+      return l;
+    }).filter(Boolean), svg);
+    stacks.push([e, svg]); return e;
+  };
   const loose = s.nodes.filter(n => B.inInbox(s, n) && !tucked(n)), gone = preview ? S.nodes.filter(n => !B.find(s, n.id)) : [];
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('aria-hidden', 'true');
-  const fig = el('div', { id: 'fig' }, stack(B.shape(s)), ...(gone.length ? [el('div', { className: 'loose' }, '外す', ...gone.map(n => leaf(n, 'gone')))] : []),
-    ...(loose.length ? [el('div', { className: 'loose' }, ...loose.map(n => leaf(n)))] : []), svg);
-  box.replaceChildren(el('div', { id: 'room' }, fig));
-  // 横は必ず収める。縦は読める大きさを保ち、入りきらなければ送る
-  const w = fig.offsetWidth, h = fig.offsetHeight, z = Math.max(.5, Math.min(1.15, (box.clientWidth - 16) / w, Math.max(.78, (box.clientHeight - 84) / h)));
-  fig.style.transform = `scale(${z})`; $('room').style.cssText = `width:${w * z}px;height:${h * z}px`;
-  const o = fig.getBoundingClientRect(), at = id => {
-    const e = fig.querySelector(`[data-n="${CSS.escape(id)}"]`); if (!e) return null;
-    const r = e.getBoundingClientRect(); return { l: (r.left - o.left) / z, r: (r.right - o.left) / z, t: (r.top - o.top) / z, b: (r.bottom - o.top) / z };
-  };
-  svg.innerHTML = s.links.map(l => {
-    if (B.find(s, l.from).in !== B.find(s, l.to).in) return ''; // 枝をまたぐ順番は線にしない
-    const a = at(l.from), b = at(l.to); if (!a || !b) return '';
-    const cls = l.sure ? '' : 'guess';
-    if (a.t < b.b && b.t < a.b) { const y = (a.t + a.b) / 2, k = b.l > a.r; return `<path class="${cls}" d="M${k ? a.r : a.l} ${y}H${k ? b.l - 7 : b.r + 7}"/><path class="tip" d="M${k ? b.l : b.r} ${y}l${k ? -9 : 9} -5v10z"/>`; }
-    const x1 = (a.l + a.r) / 2, x2 = (b.l + b.r) / 2, k = Math.max(8, (a.t - b.b) / 2);
-    return `<path class="${cls}" d="M${x1} ${a.t}C${x1} ${a.t - k} ${x2} ${b.b + k} ${x2} ${b.b + 7}"/><path class="tip" d="M${x2} ${b.b}l5 9h-10z"/>`;
-  }).join('');
-  (box.querySelector('.new') ?? box.querySelector('.here'))?.scrollIntoView({ block: 'center', inline: 'center' });
+  const fig = el('div', { id: 'fig' }, stack(B.shape(s)), ...(gone.length ? [el('div', { className: 'loose' }, '外す', ...gone.map(n => leaf(n, 'gone', '')))] : []),
+    ...(loose.length ? [el('div', { className: 'loose' }, 'つなぐ前', ...loose.map(n => leaf(n)))] : []));
+  box.replaceChildren(fig);
+  // 横に並びきらず縦になった所は、順番があるように見えるので言葉で断る
+  const root = (id, ids) => { let n = B.find(s, id); while (n && !ids.includes(n.id)) n = B.find(s, n.in); return n?.id; };
+  const free = l => { const ids = [...l.children].map(c => c.dataset.n); return !s.links.some(k => { const a = root(k.from, ids), b = root(k.to, ids); return a && b && a !== b; }); };
+  for (const l of fig.querySelectorAll('.layer:not(.round)')) if (l.children.length > 1 && free(l) && (l.lastElementChild?.offsetTop + l.lastElementChild?.offsetHeight <= l.firstElementChild?.offsetTop || l.lastElementChild?.offsetTop >= l.firstElementChild?.offsetTop + l.firstElementChild?.offsetHeight)) l.prepend(el('small', { className: 'any' }, el('span', { textContent: 'どれが先でもいい' })));
+  for (const [e, svg] of stacks) {
+    const o = e.getBoundingClientRect(), at = id => { const c = [...e.querySelectorAll('[data-n]')].find(x => x.dataset.n === id && x.closest('.stack') === e); if (!c) return null; const r = c.getBoundingClientRect(); return { l: r.left - o.left, r: r.right - o.left, t: r.top - o.top, b: r.bottom - o.top }; };
+    svg.innerHTML = s.links.map(l => {
+      const a = at(l.from), b = at(l.to); if (!a || !b) return '';
+      const cls = l.sure ? '' : 'guess';
+      if (a.t < b.b && b.t < a.b) { const y = (Math.max(a.t, b.t) + Math.min(a.b, b.b)) / 2, k = b.l > a.r; return `<path class="${cls}" d="M${k ? a.r : a.l} ${y}H${k ? b.l - 7 : b.r + 7}"/><path class="tip" d="M${k ? b.l : b.r} ${y}l${k ? -9 : 9} -5v10z"/>`; }
+      const x1 = (a.l + a.r) / 2, x2 = (b.l + b.r) / 2, k = Math.max(8, (a.t - b.b) / 2);
+      return `<path class="${cls}" d="M${x1} ${a.t}C${x1} ${a.t - k} ${x2} ${b.b + k} ${x2} ${b.b + 7}"/><path class="tip" d="M${x2} ${b.b}l5 9h-10z"/>`;
+    }).join('');
+  }
 }
 const links = (s, n) => s.links.filter(l => l.to === n.id).map(l => l.from).sort().join();
 function lines() {
@@ -512,9 +529,9 @@ const submit = () => { const t = words.value; words.value = ''; grow(); speak(t)
 words.addEventListener('input', grow);
 words.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && matchMedia('(hover:hover)').matches) { e.preventDefault(); submit(); } });
 $('form').addEventListener('submit', e => { e.preventDefault(); submit(); });
-$('undo').onclick = stepBack; $('tidy').onclick = () => { if (preview) return; whole = !whole; picked = null; render(); }; $('lost').onclick = whereWasI; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
+$('undo').onclick = stepBack; $('tidy').onclick = () => { if (preview) return; whole = !whole; opened.clear(); picked = null; render(); }; $('lost').onclick = whereWasI; $('take').onclick = take; $('copy').onclick = () => copy(B.outline(S));
 $('fresh').onclick = wipe;
-function wipe() { change(s => Object.assign(s, B.empty())); picked = null; recent = []; tell('まっさらにしました。頭にあることを、順番を気にせずどうぞ。'); render(); home(); words.focus(); }
+function wipe() { change(s => Object.assign(s, B.empty(), { seen: Date.now() })); picked = null; recent = []; tell('まっさらにしました。頭にあることを、順番を気にせずどうぞ。'); render(); home(); words.focus(); }
 function accept() { undo.push(JSON.stringify(S)); S = preview.state; preview = null; setTimeout(home); recent.push({ 本人: '（組み直し案を採用した）' }); save(); tell('この形にしました。', true); render(); show(S.focus); if (queue.length) pump(); }
 function refuse() { preview = null; setTimeout(home); fresh = new Set(); recent.push({ 本人: '（組み直し案を採用しなかった）' }); tell('今のままにしました。'); render(); if (queue.length) pump(); }
 addEventListener('keydown', e => { if (e.key === 'Escape') { $('menu').open = false; if (picked) { picked = null; render(); } else hush(); } if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(e.target.tagName) && !preview) { e.preventDefault(); stepBack(); } });

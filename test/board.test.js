@@ -19,7 +19,7 @@ test('送る→返事→着手が、できる/待ち/休みに分かれ、終わ
   assert.deepEqual(trail(s).map(n => n.title), ['送る', '返事', '着手']);
 });
 
-test('元の盤面は変わらず、置いてあるコマは動かない', () => {
+test('元の地図は変わらず、置いてある考えは動かない', () => {
   const s = example(), before = JSON.stringify(s);
   const r = applyOps(s, { ops: [{ op: 'add', id: 'x', title: '謝礼の予算' }, { op: 'link', from: 'x', to: 'reward' }] });
   assert.equal(JSON.stringify(s), before);
@@ -39,7 +39,7 @@ test('2か所以上を壊す変更は、AIが言わなくても提案になる',
   assert.equal(applyOps(s, { ops: [{ op: 'remove', id: 'prof' }, { op: 'remove', id: 'ethics' }] }).propose, true);
 });
 
-test('つながりのないコマはインボックス。コマは重ならない', () => {
+test('つながりのない考えはインボックス。考えは重ならない', () => {
   const ops = Array.from({ length: 9 }, (_, i) => [{ op: 'add', id: 'n' + i, title: 't' + i }, { op: 'link', from: 'n' + i, to: 'goal' }]).flat();
   const s = applyOps(example(), { ops }).state;
   assert.equal(inInbox(s, find(s, 'book')), true);
@@ -62,7 +62,7 @@ test('疲れている日は軽いもの1つだけ。いつかやりたいこと�
   assert.equal(status(s, find(s, 'trip')), 'wish');
 });
 
-test('滞りは待ちだけ、棚卸しは5つまで。書き出しに全部のコマが載る', () => {
+test('滞りは待ちだけ、棚卸しは5つまで。書き出しに全部の考えが載る', () => {
   const s = example();
   assert.deepEqual(stalled(s).map(n => n.id), ['prof']);
   for (const n of s.nodes) n.touched = 0;

@@ -2,15 +2,15 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>頭の中の盤面</title>
-<meta name="claude:search" content="A Japanese task board where a person talks freely and an AI turns the words into connected pieces on a wooden shogi-style board. It shows what can be done now, what is waiting on someone, and a breadcrumb trail back to where the conversation started. Pieces can be dragged and joined by hand. Also a dependency map, mind map, or task graph.">
+<title>頭の中</title>
+<meta name="claude:search" content="A Japanese thinking map where a person talks freely and an AI turns the words into connected thoughts on a plain canvas. What needs attention is bright and what can wait fades back. It shows what can be done now, what is waiting on someone, and a breadcrumb trail back to where the conversation started. Thoughts can be dragged and joined by hand. Also a dependency map, mind map, or task graph.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <claude-header id="head">
-  <h1>頭の中の盤面</h1>
+  <h1>頭の中</h1>
   <button id="undo" disabled>元に戻す</button>
   <button id="fit">全体</button>
   <button id="copy">書き出す</button>
@@ -21,14 +21,14 @@
   <button id="lost">何の話だっけ？</button>
 </nav>
 
-<main id="board" aria-label="盤面">
+<main id="board" aria-label="考えのつながり">
   <div id="world"><svg id="lines" aria-hidden="true"></svg><div id="pieces"></div></div>
   <p id="blank" hidden>今いちばん<br>気になっていることは？</p>
   <div id="counts" role="group" aria-label="絞り込み"></div>
-  <p id="sample">これは例です。<button id="fresh">自分の盤面を始める</button></p>
+  <p id="sample">これは例です。<button id="fresh">自分の頭の中を出す</button></p>
 </main>
 
-<section id="sheet" aria-label="選んだコマ" hidden></section>
+<section id="sheet" aria-label="選んだ考え" hidden></section>
 <section id="tray" aria-label="インボックス"><b>つなぐ前</b><div id="chips"></div></section>
 
 <footer>
@@ -37,7 +37,7 @@
   <form id="form">
     <textarea id="words" rows="1" aria-label="思いついたことを話す" placeholder="思いついたまま、どうぞ"></textarea>
     <button type="button" id="mic" hidden>話す</button>
-    <button id="send">置く</button>
+    <button id="send">出す</button>
   </form>
   <div id="foot"><button id="take">今、取るなら</button><small id="saved"></small></div>
 </footer>

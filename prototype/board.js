@@ -1,4 +1,4 @@
-// 盤面のルール。画面にもAIにも依存しない（後でMCPサーバーからも使う）。
+// 地図のルール。画面にもAIにも依存しない（後でMCPサーバーからも使う）。
 // link {from,to} は「fromが終わるとtoに進める」。parent は「どの話から出てきたか」で、依存とは別物。
 
 export const W = 172, H = 78, GAP_X = 24, GAP_Y = 36;
@@ -11,7 +11,7 @@ const text = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 const num = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 export const find = (s, id) => s.nodes.find(n => n.id === id);
 
-// 保存データやAIの返答など、外から来た盤面を安全な形に直す
+// 保存データやAIの返答など、外から来た地図を安全な形に直す
 export function clean(raw) {
   const s = empty(), seen = new Set();
   for (const r of raw?.nodes ?? []) {
@@ -68,7 +68,7 @@ export function removeNode(s, id) {
 
 export const inInbox = (s, n) => n.kind !== 'goal' && !s.links.some(l => l.from === n.id || l.to === n.id);
 
-// 盤面にもつながりにも載っていない「いつかやりたい」は、滞りにも数にも入れない
+// 地図にもつながりにも載っていない「いつかやりたい」は、滞りにも数にも入れない
 // done 終わった / wish いつか / ready 今できる / wait 相手待ち / rest まだ考えなくていい
 export function status(s, n) {
   if (n.done) return 'done';
@@ -86,8 +86,8 @@ export function trail(s) {
   return out;
 }
 
-// 座標のないコマだけ置く。人が場所で覚えているので、置いてあるコマは動かさない
-// avoid: 見比べるために残して見せるコマの場所も空けておく
+// 座標のない考えだけ置く。人が場所で覚えているので、置いてある考えは動かさない
+// avoid: 見比べるために残して見せる考えの場所も空けておく
 export function place(s, avoid = []) {
   const free = (x, y) => ![...s.nodes, ...avoid].some(n => n.x !== null && Math.abs(n.x - x) < W + GAP_X - 1 && Math.abs(n.y - y) < H + 16);
   const near = (x, y) => {
@@ -117,7 +117,7 @@ export function place(s, avoid = []) {
   }
 }
 
-// AIの返答を盤面の写しに当てる。元の盤面は変えない
+// AIの返答を地図の写しに当てる。元の地図は変えない
 export function applyOps(state, answer, now = Date.now()) {
   const s = structuredClone(state), ids = new Map(), changed = new Set();
   const ops = Array.isArray(answer?.ops) ? answer.ops.slice(0, 60) : [];

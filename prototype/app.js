@@ -133,7 +133,7 @@ function finish(id) {
   const was = new Set(S.nodes.filter(n => ['ready', 'wait'].includes(B.status(S, n))).map(n => n.id));
   change(s => { Object.assign(B.find(s, id), { done: true, touched: Date.now() }); s.later = s.later.filter(x => x !== id); });
   const opened = S.nodes.filter(n => ['ready', 'wait'].includes(B.status(S, n)) && !was.has(n.id));
-  // 終わったコマに立ち止まらず、次に開いた所か、来た道をひとつ戻る
+  // 終わった考えに立ち止まらず、次に開いた所か、来た道をひとつ戻る
   if (S.focus === id) { S.focus = opened[0]?.id ?? B.find(S, id).parent ?? null; S.later = S.later.filter(x => x !== S.focus); save(); }
   fresh = new Set(opened.map(n => n.id)); render(); show(S.focus);
   tell(`「${B.find(S, id).title}」が終わりました。${opened.map(n => B.status(S, n) === 'wait' ? `「${n.title}」は相手の番です。` : `「${n.title}」に進めます。`).join('')}`, true);
@@ -174,7 +174,7 @@ function drop(words) {
   const list = words.split(/[\n。]+/).map(t => t.trim()).filter(Boolean);
   const r = B.applyOps(S, { ops: list.map(title => ({ op: 'add', title })) });
   undo.push(JSON.stringify(S)); S = r.state; fresh = new Set(r.changed); failed = ''; save();
-  tell('そのまま置きました。コマに重ねるとつながります。', true); render();
+  tell('そのまま置きました。ほかの考えに重ねるとつながります。', true); render();
 }
 function whereWasI() {
   const t = B.trail(S), here = t.at(-1);
@@ -199,7 +199,7 @@ function goTo(id) {
 
 /* ---------- 描く ---------- */
 const view = () => preview?.state ?? S;
-// 終わって1週間たったコマはしまう。「終わった」を押すと出てくる
+// 終わって1週間たった考えはしまう。「終わった」を押すと出てくる
 const tucked = (s, n) => n.done && n.kind !== 'goal' && filter !== 'done' && B.idleDays(n) >= 7 && !B.trail(s).includes(n);
 function sub(s, n, st) {
   if (st === 'wait') { const d = B.idleDays(n); return (n.who ? n.who + '待ち' : '待ち') + (d ? ` ${d}日` : ''); }
@@ -210,7 +210,7 @@ function render() {
   const s = view(), gone = preview ? S.nodes.filter(n => !B.find(s, n.id)) : [], held = document.activeElement?.dataset?.id;
   $('pieces').replaceChildren(...[...s.nodes, ...gone].filter(n => n.x !== null && !tucked(s, n)).map(n => {
     const st = B.status(s, n), dead = gone.includes(n);
-    const b = el('button', { className: 'koma' }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: dead ? '外す' : sub(s, n, st) })));
+    const b = el('button', { className: 'item' }, el('span', {}, el('b', { textContent: n.title }), el('i', { textContent: dead ? '外す' : sub(s, n, st) })));
     b.dataset.id = n.id;
     b.classList.add(st);
     for (const [c, on] of [['goal', n.kind === 'goal'], ['here', s.focus === n.id], ['new', fresh.has(n.id)], ['gone', dead],
@@ -224,7 +224,7 @@ function render() {
   $('chips').replaceChildren(...(box.length ? box.map(n => {
     const b = el('button', { textContent: (n.done ? '済 ' : n.kind === 'wish' ? 'いつか：' : '') + n.title, className: (n.kind === 'wish' ? 'wish ' : '') + (fresh.has(n.id) ? 'new ' : '') + (s.focus === n.id ? 'here' : '') });
     b.dataset.id = n.id; return b;
-  }) : ['つながりを待つコマはありません']));
+  }) : ['つながりを待つ考えはありません']));
   $('crumbs').replaceChildren(...B.trail(s).map((n, i, a) => {
     const b = el('button', { textContent: n.title, onclick: () => i < a.length - 1 ? goTo(n.id) : show(n.id) });
     if (i === a.length - 1) b.setAttribute('aria-current', 'true');
@@ -269,7 +269,7 @@ function renderSheet() {
   const key = JSON.stringify([n, S.links, joining, S.focus]); if (shown === key) return; shown = key;
   const me = () => B.find(S, n.id), link = l => S.links.find(x => x.from === l.from && x.to === l.to);
   const title = el('input', { id: 'title', value: n.title, onchange: e => { const v = e.target.value.trim(); if (v) change(() => { me().title = v.slice(0, 80); }); } });
-  title.setAttribute('aria-label', 'コマの名前');
+  title.setAttribute('aria-label', '名前');
   const act = (textContent, onclick) => el('button', { textContent, onclick });
   const near = S.links.filter(l => l.from === n.id || l.to === n.id).map(l => {
     const other = B.find(S, l.from === n.id ? l.to : l.from);
@@ -283,7 +283,7 @@ function renderSheet() {
     el('div', { className: 'row' },
       act(n.done ? '終わっていない' : '終わった', () => { if (n.done) change(() => { Object.assign(me(), { done: false, touched: Date.now() }); }); else { picked = null; finish(n.id); } }),
       act('ここから話す', () => { goTo(n.id); picked = null; render(); $('words').focus(); }),
-      act(joining ? '進む先のコマを選んでください' : 'つなげる', () => { joining = !joining; render(); }),
+      act(joining ? '進む先を選んでください' : 'つなげる', () => { joining = !joining; render(); }),
       kind,
       act('消す', () => { const t = n.title; picked = null; change(s => B.removeNode(s, n.id)); tell(`「${t}」を消しました。`, true); })),
     el('ul', {}, ...near));
@@ -293,8 +293,6 @@ function renderSheet() {
 function look() {
   $('world').style.transform = `translate(${cam.x}px,${cam.y}px) scale(${cam.z})`;
   $('world').classList.toggle('far', cam.z < .68);
-  const g = 98 * cam.z;
-  $('board').style.backgroundSize = `${g}px ${g}px`; $('board').style.backgroundPosition = `${cam.x}px ${cam.y}px`;
 }
 function fit() {
   const on = view().nodes.filter(n => n.x !== null), r = $('board').getBoundingClientRect(); if (!on.length) { cam = { x: r.width / 2 - 86, y: 80, z: 1 }; return look(); }
@@ -315,7 +313,7 @@ const zoom = (f, px, py) => { const z = Math.min(2, Math.max(.25, cam.z * f)), k
 
 /* ---------- 手で動かす ---------- */
 const pts = new Map(); let act = null;
-const under = (x, y, not) => [...document.querySelectorAll('.koma:not(.gone)')].find(k => {
+const under = (x, y, not) => [...document.querySelectorAll('.item:not(.gone)')].find(k => {
   if (k.dataset.id === not) return false;
   const r = k.getBoundingClientRect(); return x > r.left && x < r.right && y > r.top && y < r.bottom;
 });
@@ -326,7 +324,7 @@ function tap(id) {
 }
 function down(e) {
   if (e.button || e.target.closest('#counts,#sample')) return;
-  const box = $('board'), piece = e.target.closest('.koma');
+  const box = $('board'), piece = e.target.closest('.item');
   pts.set(e.pointerId, [e.clientX, e.clientY]); box.setPointerCapture(e.pointerId);
   if (pts.size === 2) { if (act?.piece) render(); act = { pinch: true }; return; }
   const n = piece && !preview && B.find(S, piece.dataset.id);
@@ -366,10 +364,10 @@ function up(e) {
 $('board').addEventListener('pointerdown', down);
 $('board').addEventListener('pointermove', move);
 for (const t of ['pointerup', 'pointercancel']) $('board').addEventListener(t, up);
-$('board').addEventListener('click', e => { const k = e.target.closest('.koma'); if (k && e.detail === 0) tap(k.dataset.id); });
+$('board').addEventListener('click', e => { const k = e.target.closest('.item'); if (k && e.detail === 0) tap(k.dataset.id); });
 $('board').addEventListener('wheel', e => { e.preventDefault(); const r = $('board').getBoundingClientRect(); zoom(Math.exp(-e.deltaY * .0015), e.clientX - r.left, e.clientY - r.top); }, { passive: false });
 
-// インボックスから盤面へ
+// インボックスから地図へ
 let pull = null, justPulled = false;
 $('chips').addEventListener('pointerdown', e => { const c = e.target.closest('[data-id]'); if (c && !preview && !e.button) pull = { id: c.dataset.id, t: c.textContent, x: e.clientX, y: e.clientY, p: e.pointerId }; });
 addEventListener('pointermove', e => {

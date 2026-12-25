@@ -135,7 +135,7 @@ const TYPE = { html: 'text/html', css: 'text/css', js: 'text/javascript' };
 // つながらない時に原因を追えるように、届いた要求の種類と結果だけを残す。合言葉、中身、URLの ? より後は残さない
 export default { async fetch(request, env, ctx) {
   const answer = await handle(request, env, ctx), auth = request.headers.get('authorization');
-  console.log(JSON.stringify({ at: `${request.method} ${new URL(request.url).pathname}`, status: answer.status, auth: !auth ? 'なし' : /^Bearer \S+$/i.test(auth) ? 'Bearer' : 'Bearerの形ではない', client: (request.headers.get('user-agent') ?? '').slice(0, 80) }));
+  console.log(JSON.stringify({ at: `${request.method} ${new URL(request.url).pathname}`, status: answer.status, signed: !auth ? 'なし' : /^Bearer \S+$/i.test(auth) ? 'Bearer' : 'Bearerの形ではない', client: (request.headers.get('user-agent') ?? '').slice(0, 80) }));
   return answer;
 } };
 function handle(request, env, ctx) {

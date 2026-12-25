@@ -1,0 +1,13 @@
+{
+  // 地図の置き場。ミューズ（MCP / API）と画面が、同じ1枚を読み書きする
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "secretary-muse",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./prototype" },
+  "durable_objects": { "bindings": [{ "name": "MAP", "class_name": "MapStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MapStore"] }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }]
+  // 合言葉 KEY は、ここに書かず `wrangler secret put KEY` で入れる
+}

@@ -1,5 +1,6 @@
 import * as B from './board.js';
 import { buildPrompt, draftPrompt } from './prompt.js';
+import { remote } from './remote.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -30,10 +31,26 @@ async function flush() {
   if (dirty && S.rev !== rev) flush();
 }
 const limit = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+// ほか（ミューズや別の端末）で変わった地図を受け取る。見ている景色は動かさず、変わった所だけ示す
+function receive(next) {
+  const old = S, was = new Map(old.nodes.map(n => [n.id, JSON.stringify([n.title, n.in, n.kind, n.who, n.done])]));
+  const kept = level().filter(n => !B.isDone(S, n));
+  S = B.clean(next); undo = []; picked = null; dirty = false;
+  fresh = new Set(S.nodes.filter(n => was.get(n.id) !== JSON.stringify([n.title, n.in, n.kind, n.who, n.done])).map(n => n.id));
+  const inner = [...fresh].map(id => B.around(S, id).find(n => n.in === old.at)).filter(Boolean);
+  if (old.example) return;
+  if (kept.length > 1 && (old.at === null || B.find(S, old.at))) {
+    const now = B.find(S, S.focus), to = now && (now.in === old.at ? now : B.around(S, now.id).find(n => n.in === old.at)); // その階から見える包み
+    S.at = old.at; S.focus = (to ?? B.find(S, old.focus))?.id ?? null; B.settle(S);
+  }
+  for (const n of inner) fresh.add(n.id);
+}
 async function load() {
-  if (window.claude?.use) {
+  const away = window.claude?.use ? null : await limit(remote(now => { receive(now); tell('ほかで先に変わっていたので、新しい方を出しました。今の変更はもう一度お願いします。'); render(); }), 120000).catch(() => false);
+  if (away === false) note('保存先につながりません。ここでの変更は残らないので、開き直してください');
+  else if (window.claude?.use || away) {
     try {
-      db = await limit(window.claude.use('db'), 12000);
+      db = away ?? await limit(window.claude.use('db'), 12000);
       if (!db) throw 0;
       const snap = await limit(db.doc('boards/main').get(), 12000);
       if (!snap.exists && snap.metadata?.fromCache) throw 0;
@@ -44,9 +61,9 @@ async function load() {
       }
       ready = true; note('');
       db.doc('boards/main').onSnapshot(d => {
-        if (!d.exists || dirty || dragging || preview || busy) return;
+        if (!d.exists || dirty || dragging || preview || busy) return false;
         const next = d.data();
-        if (next.rev !== S.rev) { S = B.clean(next); undo = []; render(); }
+        if (next.rev !== S.rev) { receive(next); render(); }
       }, () => {});
     } catch { db = null; note('保存先につながりません。ここでの変更は残らないので、開き直してください'); }
   } else {

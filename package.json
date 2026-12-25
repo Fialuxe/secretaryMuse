@@ -4,6 +4,16 @@
   "type": "module",
   "scripts": {
     "test": "node --test test/*.test.js",
+    "test:worker": "node test/worker.mjs",
+    "deploy": "wrangler deploy",
     "start": "python3 -m http.server 8765 -d prototype"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
   }
 }

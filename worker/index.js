@@ -85,7 +85,8 @@ const apiHandler = { async fetch(request, env) {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   const server = mcp(env, new URL(request.url).origin), transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
   await server.connect(transport);
-  return transport.handleRequest(request);
+  const headers = new Headers(request.headers); headers.set('accept', 'application/json, text/event-stream'); // 返事はいつもJSONなので、JSONだけを受け取る相手も断らない
+  return transport.handleRequest(new Request(request, { headers }));
 } };
 
 /* ---------- 画面とAPI、サインイン ---------- */
@@ -137,6 +138,8 @@ export default { fetch(request, env, ctx) {
   if (Object.hasOwn(page, file) && (request.method === 'GET' || request.method === 'HEAD')) return new Response(request.method === 'HEAD' ? null : page[file], { headers: { 'content-type': `${TYPE[file.split('.').pop()]}; charset=utf-8`, 'cache-control': 'no-cache', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff', 'content-security-policy': "frame-ancestors 'none'" } });
   // 短い合言葉は、外から当てられてしまう
   if (!env.KEY || env.KEY.length < 20) return json({ message: '合言葉 KEY がまだ無いか、20文字より短いです' }, 503);
+  // サインイン先の案内を、/mcp の付かない場所に探しに来る相手もいる
+  if (path === '/.well-known/oauth-protected-resource') request = new Request(`${request.url}/mcp`, request);
   const resource = `${new URL(request.url).origin}/mcp`;
   return new OAuthProvider({
     apiRoute: '/mcp', apiHandler, defaultHandler, authorizeEndpoint: '/authorize', tokenEndpoint: '/token', clientRegistrationEndpoint: '/register',

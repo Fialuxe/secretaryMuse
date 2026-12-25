@@ -96,6 +96,8 @@ Cloudflare Workers に置くと、ミューズと画面が同じ1枚の地図を
 2. `npx wrangler secret put KEY` で合言葉を入れる（20文字以上）。入れるまでは誰もつなげない
 3. ミューズのコネクタ追加で `https://（置いた先）/mcp` を渡す
 
+403（`error code: 1010`）が出たら、Cloudflareの入口が `Python-urllib` という名乗りを止めている。本体には届いていない。`User-Agent` を `secretary-muse-connector/1.0` のような別の名前にすると通る。
+
 ミューズ側の手順は、Metaの公式説明を確認できていない。[第三者の解説](https://anythingmcp.com/guides/clients/muse)では、OAuthを使う方法とBearerを使う方法の両方が挙がっている。
 
 ## 次の段階

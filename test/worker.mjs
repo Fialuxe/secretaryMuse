@@ -28,6 +28,11 @@ try {
     assert.deepEqual((await c.listTools()).tools.map(t => t.name), ['look_at_map', 'change_map', 'undo_last_change']);
     assert.deepEqual((await call(c, 'look_at_map')).nodes, []);
   });
+  await ok('JSONだけを受け取る相手、案内を根元に探しに来る相手も断らない', async () => {
+    const r = await fetch(`${at}/mcp`, { method: 'POST', headers: { ...bearer, accept: 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+    assert.equal(r.status, 200); assert.equal((await r.json()).result.tools.length, 3);
+    assert.match((await (await fetch(`${at}/.well-known/oauth-protected-resource`)).json()).resource, /\/mcp$/);
+  });
   await ok('話したことを地図に写し、進み具合を読む', async () => {
     const r = await call(c, 'change_map', { said: '卒論やばい、田中のデータ待ち', focus: 'w', ops: [{ op: 'add', id: 'g', title: '卒論' }, { op: 'add', id: 'a', title: '自分の図', in: 'g' }, { op: 'add', id: 'w', title: '田中のデータ', kind: 'wait', who: '田中', days: 7, in: 'g' }, { op: 'add', id: 'z', title: '残りの図', in: 'g' }, { op: 'link', from: 'w', to: 'z', sure: true }] });
     assert.equal(r.ok, true); const m = await call(c, 'look_at_map');
